@@ -16,7 +16,7 @@ const probeAll = (needle) =>
     var out = [], n;
     while ((n = walker.nextNode())) {
       var p = n.parentElement;
-      if (!p || !p.closest('[data-source-node-id][data-pm-start]')) continue;
+      if (!p || !p.closest('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]')) continue;
       var from = 0, i;
       while ((i = n.nodeValue.indexOf(${JSON.stringify(needle)}, from)) >= 0) {
         var r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${JSON.stringify(needle)}.length);
@@ -66,7 +66,7 @@ try {
   await app.sleep(1500);
 
   console.log('לוגים:', await app.js("JSON.stringify(window.__logs.filter(function(l){return /סימון|הוחלף/.test(l)}))"));
-  console.log('DOM:', await app.js("(function(){var f=document.querySelector('[data-source-node-id][data-pm-start]');return f.getAttribute('data-source-node-id')+' '+f.getAttribute('data-pm-start')+'-'+f.getAttribute('data-pm-end')+' | '+Array.from(f.querySelectorAll('[data-pm-start]')).map(function(r){return r.getAttribute('data-pm-start')+':'+JSON.stringify(r.textContent)}).join(' ')})()"));
+  console.log('DOM:', await app.js("(function(){var f=document.querySelector('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');return f.getAttribute('data-source-node-id')+' '+f.getAttribute('data-pm-start')+'-'+f.getAttribute('data-pm-end')+' | '+Array.from(f.querySelectorAll('[data-pm-start]')).map(function(r){return r.getAttribute('data-pm-start')+':'+JSON.stringify(r.textContent)}).join(' ')})()"));
   const hebrew = await probeAll('אא"כ');
   const copyright = await probeAll('©');
   console.log('מופעים: אא"כ =', hebrew.length, ' © =', copyright.length);

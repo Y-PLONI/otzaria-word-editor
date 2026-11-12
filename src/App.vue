@@ -2214,6 +2214,17 @@ async function applyStyleEdit(
       if (JSON.stringify(current.ui.selection.getSnapshot().selectionTarget) !== selectionAtStart) {
         return { ok: false, message: 'הסגנון נוצר, אך לא הוחל משום שהבחירה השתנתה', reason: 'selection-changed' };
       }
+      // superdoc 2.30: `templates.apply` משאיר את הבחירה של ה-UI לא שמישה עד
+      // לחיצה הבאה — `linked-style` מחזיר `false` גם על סגנון קיים (נמדד על דף
+      // נקי; דווח ב-superdoc/docx-editor#4152). כתיבה חוזרת של אותה בחירה מחזירה
+      // אותה לחיים; הבחירה כבר נבדקה למעלה כזהה לזו שבתחילת הפעולה.
+      if (selectionAtStart) {
+        try {
+          await current.ui.selection.apply?.(JSON.parse(selectionAtStart));
+        } catch {
+          /* הפקודה עדיין תנסה; כשל שלה מדווח כרגיל */
+        }
+      }
       const outcome = await commandAdapter.value.run('linked-style', stylePayload(edited.id));
       if (!outcome.ok) return outcome;
     }

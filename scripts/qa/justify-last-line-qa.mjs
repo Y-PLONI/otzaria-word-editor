@@ -102,7 +102,7 @@ async function place(index, start, end = start) {
 // A known UTF-16 offset in our single-run paragraph, measured after transforms.
 const geometry = async (index, start, end = start + 1) => {
   const block = blocks[index][0].block;
-  return JSON.parse(await app.js(`(()=>{const line=[...document.querySelectorAll('.superdoc-line')].find(l=>l.closest('.superdoc-fragment')?.getAttribute('data-source-node-id')===${JSON.stringify(block)});const node=line.querySelector('.superdoc-text-run').firstChild;const r=document.createRange();r.setStart(node,${start});r.setEnd(node,${end});const ink=r.getBoundingClientRect();const sd=window.__qa.sd(),anchor=sd.activeEditor.host.getSelectionAnchorRect(),caret=document.querySelector('.sd-v2-local-selection-caret')?.getBoundingClientRect();return JSON.stringify({lineLeft:line.getBoundingClientRect().left,ink:{left:ink.left,right:ink.right,top:ink.top,bottom:ink.bottom},anchor:anchor?{left:anchor.left,right:anchor.right}:null,caret:caret?.left})})()`));
+  return JSON.parse(await app.js(`(()=>{const line=[...document.querySelectorAll('.superdoc-line')].find(l=>l.closest('.superdoc-fragment')?.getAttribute('data-source-node-id')===${JSON.stringify(block)});const node=line.querySelector('.superdoc-text-run').firstChild;const r=document.createRange();r.setStart(node,${start});r.setEnd(node,${end});const ink=r.getBoundingClientRect();const sd=window.__qa.sd(),anchor=sd.activeEditor.host.getSelectionAnchorRect(),caret=(Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null)?.getBoundingClientRect();return JSON.stringify({lineLeft:line.getBoundingClientRect().left,ink:{left:ink.left,right:ink.right,top:ink.top,bottom:ink.bottom},anchor:anchor?{left:anchor.left,right:anchor.right}:null,caret:caret?.left})})()`));
 };
 
 try {
@@ -135,7 +135,7 @@ try {
   const initialExport = await app.docx();
   check('העקיפה אינה משנה את טקסט ה-DOCX', docxText(initialExport['word/document.xml']) === expectedDocumentText);
   for (const alignment of ['right', 'justify', null]) {
-    const result = await app.js(`(async()=>{const doc=window.__qa.sd().activeEditor.doc,target={kind:'block',nodeType:'paragraph',nodeId:${JSON.stringify(blocks[2][0].block)}};const receipt=await doc.paragraphs.${alignment === null ? 'clearAlignment' : 'setAlignment'}({target${alignment === null ? '' : ',alignment:' + JSON.stringify(alignment)}});return JSON.stringify(receipt)})()`);
+    const result = await app.js(`(async()=>{const doc=window.__qa.sd().activeEditor.doc,target={kind:'block',nodeType:'paragraph',nodeId:${JSON.stringify(blocks[2][0].block)}};const receipt=await (doc.paragraphs?.clearAlignment ? doc.paragraphs : doc.format.paragraph).${alignment === null ? 'clearAlignment' : 'setAlignment'}({target${alignment === null ? '' : ',alignment:' + JSON.stringify(alignment)}});return JSON.stringify(receipt)})()`);
     await app.sleep(600); const changed = (await read())[2];
     check('שינוי יישור חי: '+(alignment ?? 'ירושה'), JSON.parse(result)?.success === true && (alignment === 'right' ? changed.every(l=>!l.ours) : changed.length===1 && changed[0].ours && Math.abs(changed[0].gap)<=0.6), result);
   }

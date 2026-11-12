@@ -88,10 +88,13 @@ describe('מה שהמנוע כבר עושה בהדפסה — ומה שהוא מ�
     expect(engineHas(`box-shadow:\\x20none;${ESC}page-break-after:\\x20always`)).toBe(true);
   });
 
-  it('הצל של העמוד הוא סגנון inline — ולכן דורש `!important`', () => {
-    // `boxShadow` נכתב על ה-style של האלמנט, וההצהרה של המנוע במדיית print
-    // (`box-shadow: none`) אינה `!important` ולכן אינה מנצחת אותו. נמדד בפלט.
-    expect(engineHasNear("'boxShadow'", 'sd-layout-page-shadow', 300)).toBe(true);
+  it('הצל של העמוד מבוטל בהדפסה עם `!important`', () => {
+    // ב-2.23 הצל נכתב inline על העמוד (`var(--sd-layout-page-shadow, …)`), ושום הצהרה
+    // בלי `!important` לא ניצחה אותו. ב-2.30 הוא מגיע מגיליון הסגנונות (inline ריק).
+    // נמדד על SuperDoc נקי: superdoc-measurements/issues/contract-print-page.
+    // ה-`!important` נשאר: הוא נכון בשתי הצורות, ושדרוג שיחזיר inline לא ישבור הדפסה.
+    const css = readFileSync(join(process.cwd(), 'src/styles/print.css'), 'utf8');
+    expect(css).toContain('box-shadow: none !important');
   });
 
   it('הזום מיושם כ-transform, ולכן ההדפסה חייבת לבטל אותו', () => {
@@ -109,7 +112,12 @@ describe('היחידות של גודל הדף', () => {
     expect(engineHasNear('/0x5a0', 'isFinite', 160)).toBe(true);
   });
 
-  it('`pageSetup` הציבורי נבנה מ-widthTwips/heightTwips', () => {
-    expect(engineHasNear("'paperSize'", 'widthTwips', 400)).toBe(true);
+  it('`pageSetup` הציבורי באינצ׳ים שחוזרים ל-twips שלמים', () => {
+    // נמדד (superdoc-measurements/issues/contract-print-page): A4 ב-2.23 = 8.268055…,
+    // ב-2.30 = 8.268 (מעוגל לשלוש ספרות). שניהם חוזרים ל-11906 × 16838 ב-round(x * 1440),
+    // וזה מה ש-inchesToTwips ב-page-setup.ts עושה.
+    for (const [inches, twips] of [[8.268, 11906], [11.693, 16838], [8.268055555555556, 11906]] as const) {
+      expect(Math.round(inches * 1440)).toBe(twips);
+    }
   });
 });

@@ -31,6 +31,18 @@ function readControllerChunk(): string {
 export const CHUNK = readControllerChunk();
 
 /**
+ * superdoc 2.30: פונקציות עזר שה-controller מייבא מ-chunks שכנים (`isObjectRecord`
+ * מ-object-guards, `isFiniteNumber` מ-is-finite-number). הן ברמת המודול בקובץ
+ * שלהן, ולכן נחלצות באותה צורה — מכל ה-chunks של החבילה.
+ */
+const ALL_CHUNKS = readdirSync(CHUNKS_DIR)
+  .filter((name) => name.endsWith('.es.js'))
+  .map((name) => readFileSync(join(CHUNKS_DIR, name), 'utf8'))
+  .join('\n');
+
+const IMPORTED_HELPERS = ['isObjectRecord', 'isFiniteNumber'] as const;
+
+/**
  * הפונקציות ברמת המודול. הן מעוצבות עם tab, ולכן `}` בתחילת שורה הוא סוף
  * הפונקציה — מה שהופך את החילוץ לחד-משמעי בלי מנתח JS.
  */
@@ -108,8 +120,8 @@ export interface EngineValidators {
   COMMAND_CATALOG: EngineCommandDescriptor[];
 }
 
-function extractTopLevelFunction(name: string): string {
-  const match = CHUNK.match(new RegExp(String.raw`^function ${name}\([\s\S]*?\n\}`, 'm'));
+function extractTopLevelFunction(name: string, source = CHUNK): string {
+  const match = source.match(new RegExp(String.raw`^function ${name}\([\s\S]*?\n\}`, 'm'));
   if (!match) {
     throw new Error(`הפונקציה ${name} לא נמצאה ב-chunk — חוזה ה-payload של superdoc השתנה`);
   }
@@ -163,6 +175,7 @@ export const engine: EngineValidators = new Function(
     extractTopLevelBlock('SUPERDOC_UI_REASONS', '{'),
     extractTopLevelLine('UNSUPPORTED'),
     extractTopLevelLine('TABLE_CONTEXT'),
+    ...IMPORTED_HELPERS.map((name) => extractTopLevelFunction(name, ALL_CHUNKS)),
     ...TOP_LEVEL_SETS.map((name) => extractTopLevelSet(name)),
     ...TOP_LEVEL_FUNCTIONS.map((name) => extractTopLevelFunction(name)),
     ...CONTROLLER_CLOSURES.map((name) => extractControllerClosure(name)),

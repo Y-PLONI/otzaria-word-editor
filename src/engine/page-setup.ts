@@ -369,6 +369,10 @@ export interface PageSetupHost {
   activeEditor?: {
     doc?: PageSetupDocumentApi | null;
     pageMetrics?: PageMetricsSource | null;
+    /** superdoc 2.30, לא מוקלד: מלבני הכותרת/התחתית שצוירו. ראו readEffectiveMargins. */
+    pageFurniture?: {
+      getSnapshot?: () => { pages?: readonly { header?: unknown; footer?: unknown }[] } | null | undefined;
+    } | null;
   } | null;
 }
 
@@ -548,29 +552,69 @@ function pxToTwips(value: unknown): number | null {
  * הטקסט מעל קו מסוים”. אותה נוסחה מופיעה גם במקור של מנוע הפריסה:
  * `max(topMargin, headerDistance + maxHeaderContentHeight)`.
  *
- * `pageMetrics.getSnapshot()` מחזיר את הערך **אחרי** ההרמה (66.4px גם כשכתוב
- * במסמך 0), ולכן הוא המקור הנכון לציור ולחסימה. הוא אינו בחוזה המוקלד של
- * `superdoc` — כמו `data-page-index` — ולכן הקריאה מתגוננת, יש נפילה אחורה
- * לערכי המסמך, ויש שער באריזה: tests/contract/engine-page-hooks.test.ts.
+ * ב-2.23 `pageMetrics.getSnapshot()` החזיר את הערך **אחרי** ההרמה (66.4px גם
+ * כשכתוב במסמך 0). ב-2.30 הוא מחזיר את הערך המוצהר בלבד, אף שהגוף עדיין מצויר
+ * מתחת לכותרת. הרצפה נגזרת עכשיו מ-`pageFurniture.getSnapshot()`, שמחזיק את
+ * מלבן הכותרת והתחתית כפי שצוירו: ראש הגוף = `header.yPx + header.heightPx`,
+ * וסוף הגוף = `footer.yPx`. נמדד על SuperDoc נקי בשתי הגרסאות:
+ * superdoc-measurements/issues/contract-effective-top-margin.
+ *
+ * שניהם אינם בחוזה המוקלד של `superdoc` — כמו `data-page-index` — ולכן הקריאה
+ * מתגוננת, ולוקחים את המקסימום של שני המקורות: בכל גרסה לפחות אחד מהם נושא
+ * את ההרמה, והשני אינו יכול להיות גבוה ממנה. שער באריזה:
+ * tests/contract/engine-page-hooks.test.ts.
  */
 function readEffectiveMargins(
   host: PageSetupTarget,
 ): { topTwips: number; bottomTwips: number } | null {
-  const snapshot = (host as PageSetupHost | null | undefined)?.activeEditor?.pageMetrics
-    ?.getSnapshot;
+  const editor = (host as PageSetupHost | null | undefined)?.activeEditor;
+  const snapshot = editor?.pageMetrics?.getSnapshot;
   if (typeof snapshot !== 'function') return null;
 
-  let base: { marginTopPx?: number; marginBottomPx?: number } | undefined;
+  let base: { heightPx?: number; marginTopPx?: number; marginBottomPx?: number } | undefined;
   try {
     base = snapshot()?.pages?.[0]?.base;
   } catch {
     return null;
   }
 
-  const topTwips = pxToTwips(base?.marginTopPx);
-  const bottomTwips = pxToTwips(base?.marginBottomPx);
+  let topPx = base?.marginTopPx;
+  let bottomPx = base?.marginBottomPx;
+  const furniture = editor ? readFurniture(editor) : null;
+  if (furniture && typeof topPx === 'number' && typeof bottomPx === 'number') {
+    const { header, footer } = furniture;
+    if (header) topPx = Math.max(topPx, header.yPx + header.heightPx);
+    if (footer && typeof base?.heightPx === 'number') bottomPx = Math.max(bottomPx, base.heightPx - footer.yPx);
+  }
+
+  const topTwips = pxToTwips(topPx);
+  const bottomTwips = pxToTwips(bottomPx);
   if (topTwips === null || bottomTwips === null) return null;
   return { topTwips, bottomTwips };
+}
+
+type FurnitureBox = { yPx: number; heightPx: number };
+
+/** מלבני הכותרת והתחתית של העמוד הראשון, כפי שצוירו; `null` כשאין קריאה. */
+function readFurniture(
+  editor: NonNullable<PageSetupHost['activeEditor']>,
+): { header: FurnitureBox | null; footer: FurnitureBox | null } | null {
+  const read = editor.pageFurniture?.getSnapshot;
+  if (typeof read !== 'function') return null;
+  let page: { header?: unknown; footer?: unknown } | undefined;
+  try {
+    page = read.call(editor.pageFurniture)?.pages?.[0];
+  } catch {
+    return null;
+  }
+  if (!page) return null;
+  const box = (value: unknown): FurnitureBox | null => {
+    const v = value as { yPx?: unknown; heightPx?: unknown } | null | undefined;
+    return typeof v?.yPx === 'number' && Number.isFinite(v.yPx) && typeof v.heightPx === 'number' && Number.isFinite(v.heightPx)
+      ? { yPx: v.yPx, heightPx: v.heightPx }
+      : null;
+  };
+  return { header: box(page.header), footer: box(page.footer) };
 }
 
 /** קריאה טרייה של נתוני המקטעים בלבד; null בזמן טעינה, כשל או החלפת מסמך. */

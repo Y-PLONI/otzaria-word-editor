@@ -263,7 +263,10 @@ try {
 
       const numbering = parts['word/numbering.xml'] ?? '';
       const nsids = [...numbering.matchAll(/<w:abstractNum\b[\s\S]*?<w:nsid w:val="([^"]+)"/g)].map((m) => m[1].toUpperCase());
-      if (nsids.length < 2) report.fail('nsid ייחודי', `פחות משתי הגדרות עם nsid (${nsids.length})`);
+      // superdoc 2.30 כותב רשימה חדשה בלי w:nsid בכלל (2.23 העתיק את של התבנית — וזה הכפל
+      // שהפך את הרשימה העברית ל-„1.” ב-Word). בלי nsid Word מצייר „א.” (נמדד ב-Word,
+      // superdoc-measurements/issues/open-numbering-nsid-missing). הכשל הוא רק כפל.
+      if (nsids.length === 0) report.fail('nsid ייחודי', 'אין אף הגדרה עם nsid — הבדיקה לא בדקה דבר');
       else if (new Set(nsids).size === nsids.length) report.pass('nsid ייחודי לכל הגדרת מספור', nsids.join(','));
       else report.fail('nsid ייחודי לכל הגדרת מספור', `כפולים: ${nsids.join(',')}`);
     }

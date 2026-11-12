@@ -49,6 +49,15 @@ let patched = false;
 const ownUrls = new Set<string>();
 
 /**
+ * superdoc 2.30: המנוע פותח בעצמו worker לדחיסת ה-ZIP בשמירה, מכתובת קובץ
+ * שלו (`assets/docx-zip-worker-*.js`) ועם `type: 'module'`. מ-file:// הדפדפן
+ * חוסם את זה (SecurityError, origin 'null'), והשמירה נכשלת. הקוד עצמו קלאסי
+ * (נבדק ב-check-dist), ולכן הכתובת מוחלפת ב-blob של אותם בתים בדיוק.
+ */
+const ZIP_WORKER_URL = /\/docx-zip-worker-[\w-]+\.js(?:[?#].*)?$/;
+let zipWorkerUrl: string | undefined;
+
+/**
  * מסיר `type: 'module'` מבנאי ה-Worker — רק ל-URL שאנחנו בנינו.
  *
  * מ-file:// אין דרך אחרת: module worker נחסם שם, וקוד ה-worker באריזה הוא
@@ -64,6 +73,7 @@ function patchWorkerConstructor(): void {
 
   class OtzariaWorker extends Native {
     constructor(scriptUrl: string | URL, options?: WorkerOptions) {
+      if (zipWorkerUrl && ZIP_WORKER_URL.test(String(scriptUrl))) scriptUrl = zipWorkerUrl;
       if (options?.type === 'module' && ownUrls.has(String(scriptUrl))) {
         const { type: _module, ...classic } = options;
         super(scriptUrl, classic);
@@ -105,10 +115,18 @@ export function engineWorkerUrls(): EngineWorkerUrls | undefined {
       }
     }
 
+    const zip = sources.zip;
+    if (typeof zip === 'string' && zip !== '') {
+      zipWorkerUrl = URL.createObjectURL(new Blob([zip], { type: 'text/javascript' }));
+      created.push(zipWorkerUrl);
+      ownUrls.add(zipWorkerUrl);
+    }
+
     if (ownUrls.size > 0) patchWorkerConstructor();
   } catch (error) {
     // אף עורך לא קיבל את הכתובות החדשות. החימום, לעומתן, עשוי להיות פעיל;
     // משאירים אותו ואת המקורות לניסיון חוזר, בלי לצבור blobs יתומים.
+    zipWorkerUrl = undefined;
     for (const url of created) {
       ownUrls.delete(url);
       URL.revokeObjectURL(url);
@@ -133,6 +151,7 @@ export function resetEngineWorkerUrlsCache(): void {
   if (typeof window !== 'undefined') delete window.__otzariaDocWorkerUrl;
   for (const url of ownUrls) URL.revokeObjectURL(url);
   ownUrls.clear();
+  zipWorkerUrl = undefined;
   cached = undefined;
   patched = false;
 }

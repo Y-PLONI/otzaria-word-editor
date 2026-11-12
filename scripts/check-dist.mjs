@@ -376,7 +376,7 @@ if (existsSync(workersFile)) {
     }
 
     const roles = sources ? Object.keys(sources) : [];
-    for (const role of ['document', 'reviewIndex']) {
+    for (const role of ['zip']) {
       if (!roles.includes(role)) errors.push(`חסר קוד worker לתפקיד ${role}`);
     }
 

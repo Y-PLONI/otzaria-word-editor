@@ -202,7 +202,7 @@ const caretState = () =>
       var ed = window.__otzariaEditor && window.__otzariaEditor.superdoc && window.__otzariaEditor.superdoc.activeEditor;
       var snap = ed && ed.host && ed.host.readLiveSelectionSyncSnapshot && ed.host.readLiveSelectionSyncSnapshot();
       var sel = snap && snap.selectionTarget;
-      var el = document.querySelector('.sd-v2-local-selection-caret');
+      var el = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null);
       var r = el ? el.getBoundingClientRect() : null;
       return JSON.stringify({
         block: sel && sel.end ? sel.end.blockId : null,
@@ -312,7 +312,9 @@ const selectionRect = async () =>
   JSON.parse(
     await app.js(`(function(){
       var ed = window.__otzariaEditor.superdoc.activeEditor;
-      var r = ed.host.getSelectionAnchorRect();
+      // superdoc 2.30: getSelectionAnchorRect מחזיר אפסים לטווח; המלבנים הציבוריים של הבחירה כן.
+      var rs = (window.__otzariaEditor.superdoc.ui.selection.getRects && window.__otzariaEditor.superdoc.ui.selection.getRects()) || [];
+      var r = rs.length ? { left: Math.min.apply(null, rs.map(function (x) { return x.left; })), right: Math.max.apply(null, rs.map(function (x) { return x.right; })), width: 1 } : ed.host.getSelectionAnchorRect();
       if (!r || !r.width) return 'null';
       return JSON.stringify({ left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10 });
     })()`),
@@ -468,7 +470,7 @@ try {
     const find = 'שָׁלום כאן';
     const legal = JSON.parse(
       await app.js(`(function(){
-        var frags = document.querySelectorAll('[data-source-node-id][data-pm-start]');
+        var frags = document.querySelectorAll('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');
         for (var i = 0; i < frags.length; i++) {
           var text = frags[i].textContent || '';
           if (text.indexOf(${JSON.stringify(find)}) < 0) continue;
@@ -541,7 +543,7 @@ try {
   try {
     const empty = JSON.parse(
       await app.js(`(function(){
-        var frags = document.querySelectorAll('[data-source-node-id][data-pm-start]');
+        var frags = document.querySelectorAll('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');
         for (var i = 0; i < frags.length; i++) {
           if ((frags[i].textContent || '').indexOf('אחרי הריקה 5') < 0) continue;
           var prev = frags[i].previousElementSibling;

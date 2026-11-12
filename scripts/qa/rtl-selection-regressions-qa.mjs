@@ -37,7 +37,7 @@ const selection = () => app.js(`(async () => {
 const caret = () => app.js(`(() => {
   const ed = window.__otzariaEditor.superdoc.activeEditor;
   const target = ed.host.readLiveSelectionSyncSnapshot()?.selectionTarget;
-  const r = document.querySelector('.sd-v2-local-selection-caret')?.getBoundingClientRect();
+  const r = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null)?.getBoundingClientRect();
   return { offset: target?.end?.offset, blockId: target?.end?.blockId,
     x: r?.left, y: r ? (r.top + r.bottom) / 2 : null };
 })()`);

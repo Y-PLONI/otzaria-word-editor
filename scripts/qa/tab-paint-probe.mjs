@@ -57,7 +57,7 @@ try {
 
   const dump = await app.js(`(function(){
     var out = [];
-    var frags = document.querySelectorAll('[data-source-node-id][data-pm-start]');
+    var frags = document.querySelectorAll('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');
     for (var f = 0; f < frags.length; f++) {
       var frag = frags[f];
       var lines = [];

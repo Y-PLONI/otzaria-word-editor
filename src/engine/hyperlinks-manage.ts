@@ -20,7 +20,7 @@
  */
 import type { SuperDoc } from 'superdoc';
 import type { CommandOutcome } from './command-adapter';
-import { receiptFailureText, thrownText, type DocReceipt } from './document-api';
+import { clipboardChangeMode, receiptFailureText, thrownText, type DocReceipt } from './document-api';
 
 const UNAVAILABLE_TEXT = 'אינו זמין בגרסה זו';
 
@@ -168,6 +168,40 @@ async function findHyperlinkTarget(
   return null;
 }
 
+/**
+ * האם ההיסט נמצא בתוך קישור באותו בלוק — **כולל שני הקצוות**.
+ *
+ * ב-2.30 הקצוות גרועים מהאמצע (נמדד, superdoc-measurements/issues/4151-*):
+ * הדבקה בתחילת קישור נותנת לכל הטקסט הקיים את הכתובת החדשה, ובסופו הקישור
+ * הקיים מתרחב ונוצר בתוכו קישור מקונן. ב-2.23 שני הקצוות יצרו קישור נפרד.
+ * שארית ריקה (טווח באורך אפס) אינה קישור שאפשר להיכנס לתוכו, ומדולגת.
+ */
+async function caretInsideHyperlink(doc: HyperlinksApiShape, blockId: string, offset: number): Promise<boolean> {
+  const list = doc.hyperlinks?.list;
+  if (typeof list !== 'function') return false;
+  let raw: unknown;
+  try {
+    // רק הבלוק הזה (`within`): בלי סריקה של כל המסמך.
+    raw = await (list as (query?: unknown) => Promise<unknown>)({ within: { kind: 'block', nodeType: 'paragraph', nodeId: blockId } });
+  } catch {
+    return false;
+  }
+  return rawHyperlinkItems(raw).some((item) => {
+    const anchor = item.address?.anchor;
+    const start = anchor?.start?.offset;
+    const end = anchor?.end?.offset;
+    return (
+      typeof start === 'number' &&
+      typeof end === 'number' &&
+      anchor?.start?.blockId === blockId &&
+      anchor?.end?.blockId === blockId &&
+      start < end &&
+      start <= offset &&
+      offset <= end
+    );
+  });
+}
+
 /** רשימת כל הקישורים במסמך. מחזירה `null` כשאין מנוע. */
 export async function listHyperlinks(host: HyperlinksTarget): Promise<HyperlinkInfo[] | null> {
   const list = docOf(host)?.hyperlinks?.list;
@@ -244,6 +278,16 @@ export async function insertHyperlinkAtCaret(
     end: point(at),
     ...(story ? { story } : {}),
   });
+  // superdoc 2.30: `clipboard.insert` של קישור **בתוך** קישור קיים מצליח ויוצר
+  // קישור מקונן (נמדד: 0..11 ו-3..4 יחד), ש-Word אינו מכיר. עד 2.29 הוא נדחה
+  // עם overlap. לכן הבדיקה כאן, לפני הכתיבה: סמן בתוך קישור או בקצהו (#4151).
+  if (doc && (await caretInsideHyperlink(doc, blockId, offset))) {
+    return {
+      ok: false,
+      message: `${failedAction}: אי אפשר להוסיף קישור בתוך קישור קיים או צמוד אליו`,
+      reason: 'hyperlink-nested',
+    };
+  }
   // v2.2 is the public clipboard schema that supports inline hyperlinks.
   // runs must equal the text projection of inlines, including hyperlink text.
   let receipt: DocReceipt;
@@ -263,6 +307,7 @@ export async function insertHyperlinkAtCaret(
         }],
       },
       formattingMode: 'match-destination',
+      ...(clipboardChangeMode(host) ? { changeMode: 'tracked' as const } : {}),
       target: over(offset),
     });
   } catch (error) {

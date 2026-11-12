@@ -799,6 +799,35 @@ describe('readPageMargins', () => {
     expect(await readPageMargins(host)).toMatchObject({ effectiveTopTwips: 1440 });
   });
 
+  it('superdoc 2.30: הרצפה נגזרת מ-`pageFurniture` כש-`pageMetrics` מדווח רק את המוצהר', async () => {
+    // נמדד (superdoc-measurements/issues/contract-effective-top-margin): top 400tw וכותרת
+    // ב-48px בגובה 220.8 → הגוף מצויר ב-268.8px; bottom 300tw ותחתית ב-919.53 → 203px.
+    const { host } = fakeEngine({ effectiveMarginsPx: {}, startHeight: 16838 });
+    await applyPageMargins(host, { topTwips: 400, bottomTwips: 300 });
+    host.activeEditor!.pageFurniture = {
+      getSnapshot: () => ({
+        pages: [{ header: { yPx: 48, heightPx: 220.8 }, footer: { yPx: 919.53, heightPx: 155 } }],
+      }),
+    };
+    const state = await readPageMargins(host);
+    expect(state?.topTwips).toBe(400);
+    expect(state?.effectiveTopTwips).toBe(4032); // 268.8 * 15
+    expect(state?.effectiveBottomTwips).toBe(Math.round((16838 / 15 - 919.53) * 15));
+  });
+
+  it('`pageFurniture` בלי כותרת, או שזורק, אינו משנה את הקריאה', async () => {
+    const { host } = fakeEngine({ effectiveMarginsPx: { top: 66.4 } });
+    await applyPageMargins(host, { topTwips: 720 });
+    host.activeEditor!.pageFurniture = { getSnapshot: () => ({ pages: [{ header: null, footer: null }] }) };
+    expect((await readPageMargins(host))?.effectiveTopTwips).toBe(996);
+    host.activeEditor!.pageFurniture = {
+      getSnapshot: () => {
+        throw new Error('boom');
+      },
+    };
+    expect((await readPageMargins(host))?.effectiveTopTwips).toBe(996);
+  });
+
   it('מסמך לועזי מדווח `ltr`, ולא כיוון הממשק', async () => {
     const { host } = fakeEngine({ sectionDirection: 'ltr' });
     expect((await readPageMargins(host))?.direction).toBe('ltr');

@@ -169,7 +169,8 @@ export function caretSlots(chars: readonly PaintedChar[], lineRtl: boolean): Car
 export const CARET_SELECTOR = '.sd-v2-local-selection-caret';
 
 /** ה-fragment של פסקה. */
-const FRAGMENT_SELECTOR = '[data-source-node-id][data-pm-start]';
+// superdoc 2.30: ה-fragment (`ts-para superdoc-fragment`) אינו נושא טווח בעצמו; ראו `carriedRange`.
+const FRAGMENT_SELECTOR = '[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]';
 
 /** עמוד בגוף המסמך. ה-fragments של הגוף הם ילדיו הישירים (נמדד). */
 const PAGE_CLASS = 'superdoc-page';
@@ -194,8 +195,33 @@ export const PM_CARRIER_SELECTOR = '.superdoc-text-run, .superdoc-tab';
  */
 export const attr = (el: Element, name: string): number => {
   const raw = el.getAttribute(name);
-  return raw === null ? Number.NaN : Number(raw);
+  if (raw !== null) return Number(raw);
+  if (name === 'data-pm-start') return carriedRange(el, false);
+  if (name === 'data-pm-end') return carriedRange(el, true);
+  return Number.NaN;
 };
+
+/**
+ * superdoc 2.30: הצייר החדש (`ts-line`, `ts-para`) כבר אינו כותב את הטווח על
+ * השורה ועל ה-fragment, אלא רק על נושאי ההיסט שבתוכם (נמדד: `ts-line` נושא
+ * `dir` בלבד, ו-`superdoc-text-run` שבתוכו `data-pm-start=1 data-pm-end=14`).
+ * הטווח של המיכל הוא לכן המינימום/המקסימום של הנושאים שבו. נושא היסט עצמו אין
+ * בו נושאים, ולכן אלמנט בלי טווח (כמו טאב-הסיומת של סמן רשימה) נשאר `NaN`.
+ */
+function carriedRange(el: Element, end: boolean): number {
+  if (typeof el.querySelectorAll !== 'function') return Number.NaN;
+  const name = end ? 'data-pm-end' : 'data-pm-start';
+  let best = Number.NaN;
+  // שורה ריקה: נושא הטווח היחיד הוא `superdoc-empty-run` (טווח באורך אפס).
+  for (const carrier of Array.from(el.querySelectorAll(`${PM_CARRIER_SELECTOR}, .superdoc-empty-run`))) {
+    const raw = carrier.getAttribute(name);
+    if (raw === null) continue;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) continue;
+    if (!Number.isFinite(best) || (end ? value > best : value < best)) best = value;
+  }
+  return best;
+}
 
 /**
  * מה שנצרך מ-`Intl.Segmenter`. הוא אינו בטיפוסי `ES2020` שב-`tsconfig`
@@ -267,7 +293,9 @@ export function readLineChars(line: Element): PaintedChar[] | null {
     if (!Number.isFinite(pmStart) || !Number.isFinite(pmEnd)) continue;
 
     const text = el.firstChild;
-    if (!text || text.nodeType !== Node.TEXT_NODE) {
+    // superdoc 2.30: הטאב נושא את התו `\t` כטקסט, אבל רוחבו הוא של האלמנט
+    // (מילוי עד עצירת הטאב) ולא של התו. לכן גם אז נמדד האלמנט.
+    if (!text || text.nodeType !== Node.TEXT_NODE || el.classList?.contains('superdoc-tab')) {
       // טאב: יחידת pm אחת בלי טקסט, והתיבה היא של האלמנט עצמו.
       if (pmEnd - pmStart !== 1) return null;
       const rect = el.getBoundingClientRect();
@@ -559,6 +587,15 @@ export function contiguousWith(fragment: Element, sibling: Element, forward: boo
   const siblingId = sibling.getAttribute('data-source-node-id');
   const sameBlock = siblingId !== null && siblingId === fragment.getAttribute('data-source-node-id');
   const earlier = forward ? fragment : sibling;
+  const later = forward ? sibling : fragment;
+  /*
+   * superdoc 2.30: ה-pm מקומי לכל פסקה (כל פסקה מתחילה ב-1; נמדד: „א” 1..2,
+   * הריקה 1..1, „ב” 1..2), ולכן פער בין בלוקים שונים אינו אומר דבר. בספירה
+   * גלובלית הבלוק המאוחר תמיד מתחיל **אחרי** סוף המוקדם; התחלה שאינה כזו
+   * פירושה ספירה מקומית, ואז השכן הוא מה ש-`neighbourOf` החזיר — האח המצויר
+   * הצמוד — כולל טבלה, שמטופלת אצל הקורא לפי `blockIdOf`.
+   */
+  if (!sameBlock && attr(later, 'data-pm-start') <= attr(earlier, 'data-pm-end')) return true;
   const gap = sameBlock ? 0 : isEmptyRange(earlier) ? 2 : 1;
   return forward
     ? attr(sibling, 'data-pm-start') === attr(fragment, 'data-pm-end') + gap
@@ -782,7 +819,8 @@ export function createTextLocator(
   root: ParentNode = document,
 ): (start: number, expected: string, context?: TextContext) => LocatedWord | null {
   const readers: Array<(start: number, expected: string, context?: TextContext) => LocatedWord | null | 'ambiguous'> = [];
-  const fragments = root.querySelectorAll<HTMLElement>('[data-source-node-id][data-pm-start]');
+  // ‏FRAGMENT_SELECTOR ולא מחרוזת משלו: ב-superdoc 2.30 ה-fragment אינו נושא טווח (ראו `carriedRange`).
+  const fragments = root.querySelectorAll<HTMLElement>(FRAGMENT_SELECTOR);
   for (const fragment of Array.from(fragments)) {
     if (fragment.getAttribute('data-source-node-id') !== blockId) continue;
     const base = attr(fragment, 'data-pm-start');

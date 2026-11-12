@@ -59,7 +59,7 @@ const caretRect = () =>
   app
     .js(
       `(function(){
-        var el = document.querySelector('[data-v2-local-selection-caret]');
+        var el = Array.prototype.find.call(document.querySelectorAll('[data-v2-local-selection-caret], .sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; });
         if (!el) return 'null';
         var r = el.getBoundingClientRect();
         return JSON.stringify({ left: r.left, top: r.top, height: r.height });
@@ -82,7 +82,8 @@ const paintedLines = () =>
         var ink = { left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)) };
         var box = line.getBoundingClientRect();
         return { id: line.closest('[data-source-node-id]').getAttribute('data-source-node-id'),
-          empty: line.getAttribute('data-pm-start') === line.getAttribute('data-pm-end'),
+          // superdoc 2.30: הטווח אינו על השורה; שורה ריקה היא שורה בלי נושא טקסט.
+          empty: line.hasAttribute('data-pm-start') ? line.getAttribute('data-pm-start') === line.getAttribute('data-pm-end') : !line.querySelector('.superdoc-text-run:not(.superdoc-empty-run), .superdoc-tab'),
           box: [box.left, box.right], ink: [ink.left, ink.right], top: box.top, bottom: box.bottom };
       }))`,
     )

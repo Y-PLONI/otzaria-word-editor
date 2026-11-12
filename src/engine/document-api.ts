@@ -80,3 +80,21 @@ export function thrownText(failedAction: string, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message ? `${failedAction}: ${message}` : failedAction;
 }
+
+/**
+ * ‏`changeMode` לכתיבה שעוברת ב-`clipboard.insert`, לפי מצב המסמך.
+ *
+ * superdoc 2.30: `clipboard.insert` אינו יורש עוד את מצב „הצעות” של המסמך —
+ * נמדד על דף נקי: במצב `suggesting` הוא מצליח ואינו יוצר שינוי במעקב, ואילו
+ * `doc.insert` באותו מצב כן. עם `changeMode: 'tracked'` מפורש השינוי נרשם.
+ * מחזיר `undefined` כשהמצב אינו הצעות או אינו ידוע — ואז הקלט נשאר כמו שהיה.
+ */
+export function clipboardChangeMode(host: unknown): 'tracked' | undefined {
+  try {
+    const mode = (host as { activeEditor?: { host?: { getDocumentMode?: () => unknown } | null } | null } | null | undefined)
+      ?.activeEditor?.host?.getDocumentMode?.();
+    return mode === 'suggesting' ? 'tracked' : undefined;
+  } catch {
+    return undefined;
+  }
+}

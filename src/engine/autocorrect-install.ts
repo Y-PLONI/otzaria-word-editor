@@ -104,6 +104,11 @@ export function isAutoCorrectDebug(): boolean {
   }
 }
 
+/** Ctrl+Z בלבד (לא Shift) — לפי `code`, כדי שיעבוד גם בפריסה עברית. */
+function isUndoKey(event: KeyboardEvent): boolean {
+  return (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyZ';
+}
+
 export interface AutoCorrectHandle {
   /** מנקה את הספירה ואת זיכרון הביטולים — מסמך שהוחלף. */
   reset(): void;
@@ -254,6 +259,11 @@ export function installAutoCorrect(options: AutoCorrectInstallOptions): AutoCorr
   let applied: AppliedFix[] = [];
   let pending: PendingFix | null = null;
   let settlement: { entry: PendingFix; token: number; doc: CompletionDoc; expectedInput: boolean } | null = null;
+  /**
+   * התיקון האחרון, כל עוד שום דבר לא קרה אחריו — בשביל Ctrl+Z (ראו `undoLastFix`).
+   * `caret` — היכן היה הסמן לפני ההחלפה (אחרי התו שהפעיל אותה).
+   */
+  let lastFix: { blockId: string; story: unknown; caret: number; depth: number } | null = null;
 
   function cancelPending(): void {
     evalToken += 1;
@@ -266,6 +276,7 @@ export function installAutoCorrect(options: AutoCorrectInstallOptions): AutoCorr
   function resetTyped(): void {
     typed = 0;
     pending = null;
+    lastFix = null;
     cancelPending();
   }
 
@@ -468,6 +479,9 @@ export function installAutoCorrect(options: AutoCorrectInstallOptions): AutoCorr
     if (completed === fixes.length && !disposed && token === evalToken) {
       registerIndicators(result.window, fixes);
       pending = nextPending;
+      // רק תיקון יחיד: Ctrl+Z מבטל צעד אחד, ואז ידוע בדיוק היכן הסמן צריך לחזור.
+      const depth = fixes.length === 1 ? undoDepth(doc) : null;
+      lastFix = depth === null ? null : { blockId, story, caret: base + text.length, depth };
     }
   }
 
@@ -511,6 +525,51 @@ export function installAutoCorrect(options: AutoCorrectInstallOptions): AutoCorr
     log('הוחלף אחרי סוף השורה', { from: entry.original, to: entry.replacement, start: entry.start });
   }
 
+  /** עומק הביטול, סינכרוני ב-2.30 (ב-2.23 הבטחה — ואז אין עקיפה, ואין בה צורך). */
+  function undoDepth(doc: CompletionDoc): number | null {
+    try {
+      const state = (doc as { history?: { get?: () => unknown } }).history?.get?.();
+      const depth = (state as { undoDepth?: unknown } | null | undefined)?.undoDepth;
+      return typeof depth === 'number' ? depth : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Ctrl+Z מיד אחרי תיקון: ביטול צעד אחד, והסמן חוזר למקום שבו היה לפני התיקון.
+   *
+   * superdoc 2.30 מחזיר את הטקסט אבל שם את הסמן בסוף הטווח שהוחלף — לפני
+   * הרווח שהפעיל את התיקון — ולכן התו הבא נכנס לפני הרווח („foo barX ”).
+   * 2.23 החזיר אותו אחרי הרווח, כמו Word. נמדד על SuperDoc נקי:
+   * superdoc-measurements/issues/4153-undo-api-replace-caret. דווח: superdoc/docx-editor#4153 —
+   * כשייסגר, אפשר להסיר את העקיפה.
+   *
+   * רק כשעומק ההיסטוריה הוא עדיין זה שאחרי התיקון — אחרת הצעד העליון אינו
+   * שלנו, והמקש עובר למנוע כרגיל. `false` — לא נגענו באירוע.
+   */
+  function undoLastFix(event: KeyboardEvent, fix: { blockId: string; story: unknown; caret: number; depth: number }): boolean {
+    const doc = getDoc();
+    const history = (doc as { history?: { undo?: () => unknown } } | null)?.history;
+    const apply = (host as { ui?: { selection?: { apply?: (target: unknown) => unknown } } } | null | undefined)?.ui?.selection;
+    if (!doc || typeof history?.undo !== 'function' || typeof apply?.apply !== 'function') return false;
+    if (undoDepth(doc) !== fix.depth) return false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    resetTyped();
+    void (async () => {
+      try {
+        await history.undo!.call(history);
+        const point = { kind: 'text', blockId: fix.blockId, offset: fix.caret, ...(fix.story ? { story: fix.story } : {}) };
+        await apply.apply!.call(apply, { kind: 'selection', start: point, end: point, ...(fix.story ? { story: fix.story } : {}) });
+        log('בוטל התיקון האחרון', { caret: fix.caret });
+      } catch (error) {
+        console.warn('[otzaria-word] תיקון אוטומטי: הביטול נכשל', error);
+      }
+    })();
+    return true;
+  }
+
   function scheduleEvaluate(): void {
     cancelPending();
     const token = evalToken;
@@ -522,6 +581,9 @@ export function installAutoCorrect(options: AutoCorrectInstallOptions): AutoCorr
 
   /** מקש שאינו מוסיף תו: חץ, Tab, Enter, Escape, קיצור. כולם מעבירים את הסמן או את ההקשר. */
   function onKeyDown(event: KeyboardEvent): void {
+    const fix = lastFix;
+    lastFix = null;
+    if (fix && isUndoKey(event) && !event.defaultPrevented && undoLastFix(event, fix)) return;
     if (composing) return;
 
     const isShortcut = (event.ctrlKey || event.metaKey) && !(event.ctrlKey && event.altKey);
@@ -585,6 +647,7 @@ export function installAutoCorrect(options: AutoCorrectInstallOptions): AutoCorr
 
   function onInput(event: Event): void {
     const type = (event as InputEvent).inputType;
+    lastFix = null;
     // Enter's own structural input is expected; every other input invalidates the job.
     if (settlement && isSettlementInput(event)) {
       settlement.expectedInput = false;

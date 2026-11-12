@@ -9,7 +9,6 @@ import { STATIC_COMPLETION_FILE } from './src/engine/static-completion-constants
 import { buildStaticCompletionAsset } from './scripts/static-completion-asset';
 import { patchBlankDocumentXml, patchBlankStylesXml } from './src/engine/blank-document';
 import { deriveHebrewBlankDocx } from './scripts/blank-docx';
-import { superdocSelectionIdle } from './scripts/superdoc-selection-idle';
 import { classicChunks, classicChunkFiles, classicStartupPlan } from './scripts/classic-chunks';
 import { installClassicModules } from './scripts/classic-modules';
 
@@ -182,9 +181,15 @@ function deferredEntry(): Plugin {
 }
 
 /** איזה worker של המנוע ממופה לאיזה שדה ב-config.workerUrls של SuperDoc. */
-const WORKER_ROLES: Array<{ match: string; role: 'document' | 'reviewIndex' | 'drop' }> = [
-  { match: 'browser-worker-entry', role: 'document' },
-  { match: 'review-index-worker-entry', role: 'reviewIndex' },
+const WORKER_ROLES: Array<{ match: string; role: 'document' | 'reviewIndex' | 'zip' | 'drop' }> = [
+  // superdoc 2.30: העורך רץ בדף, ו-workerUrls.document/reviewIndex "accepted and
+  // ignored" (V2WorkerUrlsConfig). הנכסים האלה הם סטאבים, ואין מה לארוז.
+  { match: 'dom-worker-entry', role: 'drop' },
+  { match: 'browser-worker-entry', role: 'drop' },
+  { match: 'review-index-worker-entry', role: 'drop' },
+  // superdoc 2.30: worker הדחיסה של השמירה. המנוע פותח אותו מכתובת קובץ, ו-file://
+  // חוסם את זה — לכן הוא מוטמע, ו-engine/workers.ts מפנה אליו (ראו ZIP_WORKER_URL).
+  { match: 'docx-zip-worker', role: 'zip' },
   // worker השיתופיות אינו נארז: התוסף עובד אופליין וללא הרשאת רשת, ולכן
   // הוא לעולם לא נטען — ו-5MB זה מחיר שאין סיבה לשלם.
   { match: 'collaboration-worker-entry', role: 'drop' },
@@ -403,7 +408,6 @@ function hebrewBlankDocx(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [
-    superdocSelectionIdle(),
     vue(),
     hebrewBlankDocx(),
     torahDictionaryAsset(),
@@ -424,7 +428,6 @@ export default defineConfig({
   // שלו. אם ה-dep optimizer של Vite אורז את המנוע מחדש ל-node_modules/.vite/deps,
   // ה-URL היחסי מצביע לשם — ושם אין קובץ worker, כלומר המסמך לא נפתח בפיתוח.
   // החרגה מה-optimizer משאירה את המנוע במקומו, ואת ה-URL נפתר.
-  // Keep superdoc/ui in the transform pipeline for the selection-idle fix.
   optimizeDeps: { exclude: ['superdoc', '@superdoc/docx-engine'] },
 
   // PORT מכובד כשהוא מוגדר: כלי תצוגה (וכל סביבת עבודה עם כמה שרתי פיתוח

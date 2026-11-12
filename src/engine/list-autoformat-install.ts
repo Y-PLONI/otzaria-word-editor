@@ -225,6 +225,49 @@ function historyKey(event: KeyboardEvent): 'undo' | 'redo' | null {
   return null;
 }
 
+interface AuthoringPoint {
+  kind?: string;
+  blockId?: string;
+  offset?: number;
+  story?: unknown;
+}
+interface AuthoringHost {
+  activeEditor?: {
+    host?: { readLiveSelectionSyncSnapshot?: () => { selectionTarget?: { start?: AuthoringPoint; end?: AuthoringPoint; story?: unknown } | null } | null };
+    authoring?: {
+      replaceSelection?: (input: { target: unknown; replacement: string }) => unknown;
+      setSelectionTarget?: (input: { target: unknown; focus?: boolean }) => unknown;
+    };
+  } | null;
+}
+
+/**
+ * הרווח דרך ה-authoring של המנוע: `replaceSelection` על הסמן, ואז כתיבת הסמן
+ * אחרי הרווח. `false` — אין סמן מכווץ או אין API.
+ */
+function insertSpaceViaAuthoring(host: unknown): boolean {
+  const editor = (host as AuthoringHost | null | undefined)?.activeEditor;
+  const authoring = editor?.authoring;
+  const target = editor?.host?.readLiveSelectionSyncSnapshot?.()?.selectionTarget;
+  const start = target?.start;
+  const end = target?.end;
+  if (!authoring?.replaceSelection || !authoring.setSelectionTarget || !start || !end) return false;
+  if (typeof start.offset !== 'number' || start.blockId !== end.blockId || start.offset !== end.offset) return false;
+  const after = { ...start, offset: start.offset + 1 };
+  // שתי הקריאות ברצף, **בלי** להמתין לראשונה: נמדד (superdoc 2.30, הקלדה מיידית
+  // אחרי הרווח) שכך יוצא „1. אבג”, ואילו המתנה ל-promise נותנת „1.אבג ” —
+  // ההקשות הבאות נכנסות לפני שהסמן מוזז.
+  try {
+    void Promise.resolve(authoring.replaceSelection.call(authoring, { target, replacement: ' ' })).catch(() => {});
+    void Promise.resolve(
+      authoring.setSelectionTarget.call(authoring, { target: { ...target, start: after, end: after }, focus: true }),
+    ).catch(() => {});
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 /** הרווח, כהכנסה שהמנוע מבצע בלי כללי ההקלדה שלו. `false` — לא טופל. */
 function insertPlainSpace(target: EventTarget, ours: WeakSet<Event>): boolean {
   const send = (inputType: string, withData: boolean): boolean => {
@@ -555,6 +598,19 @@ export function installListAutoformat(options: ListAutoformatOptions): ListAutof
   }
 
   function caretNow(): Caret | null {
+    // superdoc 2.30: `ui.selection.get()` מפגר בהקלדה רציפה ומדווח `ready` על
+    // מצב ישן (נמדד: אחרי ארבע הקשות הוא עדיין על היסט 1, ומתעדכן רק בשקט),
+    // ואילו התצלום הסינכרוני של ה-host מדויק אחרי כל הקשה. כשהוא קיים — הוא
+    // המקור.
+    try {
+      const snapshot = (host as AuthoringHost | null | undefined)?.activeEditor?.host?.readLiveSelectionSyncSnapshot?.();
+      if (snapshot?.selectionTarget) {
+        const live = readCaret(snapshot.selectionTarget as UiSelectionLike['selectionTarget']);
+        if (live) return live;
+      }
+    } catch {
+      /* נופלים לקריאה של ה-UI */
+    }
     let selection: UiSelectionLike | null | undefined;
     try {
       selection = (host as ListAutoformatHost | null | undefined)?.ui?.selection?.get?.();
@@ -1190,7 +1246,12 @@ export function installListAutoformat(options: ListAutoformatOptions): ListAutof
     // שני האירועים הסינתטיים נמדדים נקלטים (השער: „הרווח נכנס במקומו”).
     // אם שדרוג מנוע יפסיק לקלוט אותם הרווח ילך לאיבוד בשקט — ואין כאן קוד
     // גיבוי שלא נמדד לו טריגר, אלא רישום בידית האבחון שהשער קורא.
-    if (!insertPlainSpace(event.target, ours)) note('space-lost');
+    if (insertPlainSpace(event.target, ours)) return;
+    // superdoc 2.30: מנוע העריכה החדש אינו קולט `beforeinput` סינתטי (נמדד:
+    // „1. אבג” עם המתג כבוי יצא „1.אבג”). הגיבוי הוא הכנסה דרך ה-authoring —
+    // כמו הדבקה, בלי כללי ההקלדה — ואחריה הסמן מוזז אל מעבר לרווח, כי
+    // `replaceSelection` אינו מזיז אותו (נמדד: „1.אבג ”).
+    if (!insertSpaceViaAuthoring(host)) note('space-lost');
   };
 
   const onKeyUp = (event: KeyboardEvent): void => {

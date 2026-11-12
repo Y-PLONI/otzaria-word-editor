@@ -50,6 +50,7 @@ export const REASON_TEXT: Record<SuperDocUIReason, string> = {
   'search-truncated': 'יש יותר מדי תוצאות לספור את כולן, ולכן לא הוחלף דבר',
   'replace-unsupported': 'החלפת טקסט אינה נתמכת בגרסה הזאת של המנוע',
   'content-control-locked': 'החלק הזה במסמך מוגן מפני שינוי עיצוב',
+  'deleted-text-formatting-unsupported': 'אי אפשר לעצב טקסט שנמחק במעקב שינויים',
   'permission-denied': 'אין הרשאה לבצע את הפעולה',
 };
 

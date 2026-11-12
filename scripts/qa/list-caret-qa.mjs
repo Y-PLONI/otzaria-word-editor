@@ -89,8 +89,9 @@ function lvlOf(paragraph, numbering, ilvl = 0) {
     numId,
     abstractNumId,
     paraIlvl: paragraph.match(/<w:ilvl w:val="(\d+)"\s*\/>/)?.[1] ?? null,
-    numFmt: lvl.match(/<w:numFmt w:val="([^"]+)"/)?.[1] ?? null,
-    lvlText: lvl.match(/<w:lvlText w:val="([^"]*)"/)?.[1] ?? null,
+    // w:lvl בתוך w:lvlOverride גובר על ה-abstractNum (ECMA-376 17.9.8); superdoc 2.30 כותב שם.
+    numFmt: override.match(/<w:numFmt w:val="([^"]+)"/)?.[1] ?? lvl.match(/<w:numFmt w:val="([^"]+)"/)?.[1] ?? null,
+    lvlText: override.match(/<w:lvlText w:val="([^"]*)"/)?.[1] ?? lvl.match(/<w:lvlText w:val="([^"]*)"/)?.[1] ?? null,
     markerFont: lvl.match(/<w:rFonts[^>]*w:ascii="([^"]+)"/)?.[1] ?? null,
     start: lvl.match(/<w:start w:val="(\d+)"\s*\/>/)?.[1] ?? null,
     startOverride: override.match(/<w:startOverride w:val="(\d+)"\s*\/>/)?.[1] ?? null,
@@ -364,6 +365,8 @@ try {
   await caretOn('תאומב');
   await newParagraphAfterList();
   await typeNumberedPair('הורה', 'בן');
+  // כמו ב-Word: Tab מזיח פריט רק מתחילתו; בסוף הטקסט הוא מכניס טאב (superdoc 2.30).
+  await app.press('Home', 'Home', 36);
   await app.press('Tab', 'Tab', 9);
   await app.sleep(700);
   const nestedBeforeFiles = await app.docx();

@@ -35,7 +35,7 @@ const state = () =>
     var seg = info && info.target && info.target.segments && info.target.segments[0];
     var snap = ed.host.readLiveSelectionSyncSnapshot();
     var t = snap && snap.selectionTarget;
-    var caret = document.querySelector('.sd-v2-local-selection-caret');
+    var caret = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null);
     var cr = caret && caret.getBoundingClientRect();
     var rects = [];
     document.querySelectorAll('[class*="sd-v2-local-selection"]').forEach(function(el){

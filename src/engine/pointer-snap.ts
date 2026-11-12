@@ -177,6 +177,8 @@ function applyPoint(event: MouseEvent, to: Point | null): void {
   if (bag[SNAPPED] === true) return;
   const pageDx = event.pageX - event.clientX;
   const pageDy = event.pageY - event.clientY;
+  const moveX = to.x - event.clientX;
+  const moveY = to.y - event.clientY;
   const define = (key: string, value: number): void => {
     Object.defineProperty(event, key, { value, configurable: true, enumerable: true });
   };
@@ -186,6 +188,9 @@ function applyPoint(event: MouseEvent, to: Point | null): void {
   define('y', to.y);
   define('pageX', to.x + pageDx);
   define('pageY', to.y + pageDy);
+  // ‏offsetX/Y נגזרים מאותה הזזה: יחסיים למטרה, ולכן ההפרש נשמר.
+  define('offsetX', event.offsetX + moveX);
+  define('offsetY', event.offsetY + moveY);
   // אירועי המצביע המאוחדים/החזויים של הדפדפן נושאים את הקואורדינטות
   // **המקוריות**, ומי שקורא אותם היה רואה נקודה אחרת מזו שעל האירוע. רשימה
   // ריקה היא תשובה חוקית לפי המפרט (כך מוחזר גם לאירוע לא-אמין), וכל קורא
@@ -235,6 +240,8 @@ export function installPointerSnap(container: HTMLElement, options: PointerSnapO
   };
 
   const onDown = (event: MouseEvent): void => {
+    ((globalThis as any).__snapLog ??= []).push(event.type + ':' + ((event.target as Element)?.tagName ?? '?') + ':' + (event.target instanceof Node && container.contains(event.target)));
+    (globalThis as any).__snapIn = { type: event.type, button: event.button, inContainer: event.target instanceof Node && container.contains(event.target), containerClass: (container as Element).className, targetClass: (event.target as Element)?.className, chain: (() => { const c: string[] = []; for (let e = event.target as Element | null; e && c.length < 6; e = e.parentElement) c.push(e.tagName + '.' + String(e.className).split(' ')[0] + '#' + e.id); return c.join(' < '); })() };
     if (event.button !== 0) return;
     const at = { x: event.clientX, y: event.clientY };
     // `pointerdown` ואחריו `mousedown` — אותה לחיצה פעמיים; השני מקבל את
@@ -247,6 +254,7 @@ export function installPointerSnap(container: HTMLElement, options: PointerSnapO
     if (!(target instanceof Node) || !container.contains(target)) return;
     press = { origin: at, mapped: snapWith(measure(target, at.x, at.y), at), up: null, ended: false };
     dragMeasure = null;
+    (globalThis as any).__snapTrace = { type: event.type, at, mapped: press.mapped, target: (target as Element).className ?? (target as Node).nodeName };
     applyPoint(event, press.mapped);
   };
 

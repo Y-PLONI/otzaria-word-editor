@@ -4,7 +4,8 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { describe, it, expect } from 'vitest';
 
-const source = readFileSync('src/App.vue', 'utf8');
+// בצ'קאאוט של Windows (autocrlf) הקובץ ב-CRLF, והסמנים למטה מחפשים `\n`.
+const source = readFileSync('src/App.vue', 'utf8').replace(/\r\n/g, '\n');
 const start = source.indexOf('const styleEditsInFlight =');
 const end = source.indexOf('provide(STYLE_DOCUMENT, {', start);
 const javascript = ts.transpileModule(source.slice(start, end), {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;

@@ -9,7 +9,7 @@ const wordBox = (needle, nth) =>
     .js(`(function(){
     var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), n, k = 0;
     while ((n = w.nextNode())) {
-      if (!n.parentElement || !n.parentElement.closest('[data-source-node-id][data-pm-start]')) continue;
+      if (!n.parentElement || !n.parentElement.closest('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]')) continue;
       var from = 0, i;
       while ((i = n.nodeValue.indexOf(${JSON.stringify(needle)}, from)) >= 0) {
         if (k++ === ${nth}) {
@@ -51,7 +51,7 @@ try {
   await app.sleep(400);
   await app.type('abcdefghijk');
   await app.sleep(1200);
-  const text = await app.js("document.querySelector('[data-source-node-id][data-pm-start]').textContent");
+  const text = await app.js("document.querySelector('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]').textContent");
   text.startsWith('abcdefghijk') ? report.pass('ההקלדה נכנסה לתחילת הפסקה', text) : report.fail('ההקלדה נכנסה לתחילת הפסקה', text);
   for (const nth of [0, 1]) {
     const r = await marked('אא"כ', nth);

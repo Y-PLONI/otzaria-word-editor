@@ -49,7 +49,7 @@ async function openDocx(buffer, name) {
 
 /** לחיצה באמצע השורה שמכילה `needle` — הסמן נוחת בתוך הטקסט. */
 async function caretIn(needle) {
-  const spot = await app.js(`(function(){var f=document.querySelectorAll('[data-source-node-id][data-pm-start]');for(var i=0;i<f.length;i++){if((f[i].textContent||'').indexOf(${JSON.stringify(needle)})<0)continue;var l=f[i].children[0];if(!l)return '';var r=l.getBoundingClientRect();return JSON.stringify({x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)});}return '';})()`);
+  const spot = await app.js(`(function(){var f=document.querySelectorAll('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');for(var i=0;i<f.length;i++){if((f[i].textContent||'').indexOf(${JSON.stringify(needle)})<0)continue;var l=f[i].children[0];if(!l)return '';var r=l.getBoundingClientRect();return JSON.stringify({x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)});}return '';})()`);
   if (!spot) return false;
   const { x, y } = JSON.parse(spot);
   await app.clickAt(x, y);
