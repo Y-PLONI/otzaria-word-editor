@@ -233,7 +233,11 @@ interface AuthoringPoint {
 }
 interface AuthoringHost {
   activeEditor?: {
-    host?: { readLiveSelectionSyncSnapshot?: () => { selectionTarget?: { start?: AuthoringPoint; end?: AuthoringPoint; story?: unknown } | null } | null };
+    host?: {
+      readLiveSelectionSyncSnapshot?: () => { selectionTarget?: { start?: AuthoringPoint; end?: AuthoringPoint; story?: unknown } | null } | null;
+      getPendingInlineFormat?: () => Record<string, unknown> | null | undefined;
+      setPendingInlineFormat?: (key: string, value: unknown) => void;
+    };
     authoring?: {
       replaceSelection?: (input: { target: unknown; replacement: string }) => unknown;
       setSelectionTarget?: (input: { target: unknown; focus?: boolean }) => unknown;
@@ -257,13 +261,41 @@ function insertSpaceViaAuthoring(host: unknown): boolean {
   // שתי הקריאות ברצף, **בלי** להמתין לראשונה: נמדד (superdoc 2.30, הקלדה מיידית
   // אחרי הרווח) שכך יוצא „1. אבג”, ואילו המתנה ל-promise נותנת „1.אבג ” —
   // ההקשות הבאות נכנסות לפני שהסמן מוזז.
+  // שתי הכתיבות מאפסות את העיצוב הממתין (Ctrl+B בלי בחירה). נמדד בתוסף (2.30):
+  // Ctrl+B, Ctrl+Backspace, רווח והקלדה — הרווח עובר כאן וההקלדה יצאה לא מודגשת.
+  // משחזרים אחרי ששתיהן נקלטו, דרך null: כתיבה של אותו ערך אינה קושרת אותו
+  // לסמן החדש (נמדד; ראו word-delete-refresh.ts).
+  const engineHost = editor?.host;
+  let pendingFormat: Record<string, unknown> | null | undefined;
   try {
-    void Promise.resolve(authoring.replaceSelection.call(authoring, { target, replacement: ' ' })).catch(() => {});
-    void Promise.resolve(
-      authoring.setSelectionTarget.call(authoring, { target: { ...target, start: after, end: after }, focus: true }),
-    ).catch(() => {});
+    pendingFormat = engineHost?.getPendingInlineFormat?.();
+  } catch {
+    pendingFormat = null;
+  }
+  let written: Promise<unknown>[];
+  try {
+    written = [
+      Promise.resolve(authoring.replaceSelection.call(authoring, { target, replacement: ' ' })).catch(() => {}),
+      Promise.resolve(
+        authoring.setSelectionTarget.call(authoring, { target: { ...target, start: after, end: after }, focus: true }),
+      ).catch(() => {}),
+    ];
   } catch {
     return false;
+  }
+  const set = engineHost?.setPendingInlineFormat;
+  if (pendingFormat && Object.keys(pendingFormat).length > 0 && typeof set === 'function') {
+    const format = pendingFormat;
+    void Promise.all(written).then(() => {
+      for (const [key, value] of Object.entries(format)) {
+        try {
+          set.call(engineHost, key, null);
+          set.call(engineHost, key, value);
+        } catch {
+          /* מפתח שהמנוע אינו מקבל — השאר משוחזרים */
+        }
+      }
+    });
   }
   return true;
 }

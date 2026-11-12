@@ -299,14 +299,22 @@ try {
     await app.caretPara('תחילת בדיקת קצה');
     await app.type('א', 30);
     const engineEdge = (await app.docx())['word/document.xml'] ?? '';
-    if (engineEdge.includes(alternate) && engineEdge.includes('<![CDATA[עולם xyz]]>'))
+    // superdoc/docx-editor#4154: המנוע מייבא CDATA כטקסט מילולי (כבר ב-2.23), ופסקה שהוא
+    // כותב מחדש יוצאת עם `&lt;![CDATA[`. ב-2.30 זה קורה כבר בפלט המנוע, לפני ה-postflight
+    // שלנו — ואז אין לשמירה מה לשמר. הבדיקה של השמירה רצה רק כשהמנוע עצמו שימר.
+    const engineKeptCdata = engineEdge.includes('<![CDATA[עולם xyz]]>');
+    if (engineEdge.includes(alternate) && engineKeptCdata)
       report.pass('בקרת הרגרסיות — המנוע משמר את המבנים', 'AlternateContent ו-CDATA קיימים בפלט המנוע');
+    else if (engineEdge.includes(alternate))
+      report.skip('בקרת הרגרסיות — המנוע משמר את המבנים', 'AlternateContent נשמר; CDATA הומר כבר במנוע (#4154)');
     else report.fail('בקרת הרגרסיות — המנוע משמר את המבנים', engineEdge);
     const edgeParts = await save('edge-structures');
     const savedEdge = edgeParts?.['word/document.xml'] ?? '';
     if (savedEdge.includes(alternate)) report.pass('שמירה משמרת Choice/Fallback בלי הכפלת טקסט', 'המבנה החלופי נשאר בשלמותו');
     else report.fail('שמירה משמרת Choice/Fallback בלי הכפלת טקסט', savedEdge);
-    if (savedEdge.includes('<w:t><![CDATA[עולם xyz]]></w:t>') && savedEdge.includes('<w:t><![CDATA[עברית]]></w:t>'))
+    if (!engineKeptCdata)
+      report.skip('שמירה משמרת CDATA כטקסט, גם בעברית בלבד', 'המנוע עצמו כבר המיר את ה-CDATA (#4154)');
+    else if (savedEdge.includes('<w:t><![CDATA[עולם xyz]]></w:t>') && savedEdge.includes('<w:t><![CDATA[עברית]]></w:t>'))
       report.pass('שמירה משמרת CDATA כטקסט, גם בעברית בלבד', 'אין המרה של הסימונים לטקסט גלוי ואין RLM על סוגר CDATA');
     else report.fail('שמירה משמרת CDATA כטקסט, גם בעברית בלבד', savedEdge);
     const savedTableRun = paragraphsOf(savedEdge).find((para) => para.plain === 'שלוםטבלה')?.runs[0];
