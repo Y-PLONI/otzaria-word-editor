@@ -175,37 +175,8 @@ export const MARGIN_PRESETS: readonly MarginPreset[] = [
   { id: 'wide', label: 'רחב', hint: '2.54 ס"מ למעלה ולמטה, 5.08 בצדדים', top: 1440, right: 2880, bottom: 1440, left: 2880 },
 ];
 
-export interface PaperSize {
-  id: string;
-  label: string;
-  hint: string;
-  /** twips, לאורך. ראו הערת הפתיחה. */
-  widthTwips: number;
-  heightTwips: number;
-  /**
-   * `w:pgSz/@w:code` — קוד גודל הנייר של Windows (DMPAPER). Word כותב אותו
-   * לצד המידות, וקוד שאינו מתאים למידות מבלבל את דיאלוג ההדפסה.
-   */
-  code: string;
-}
-
-/** A4 ראשון: זו ברירת המחדל בעברית, והמסמך הריק של המנוע דווקא נפתח ב-Letter. */
-export const PAPER_SIZES: readonly PaperSize[] = [
-  { id: 'a4', label: 'A4', hint: '21 × 29.7 ס"מ', widthTwips: 11906, heightTwips: 16838, code: '9' },
-  { id: 'letter', label: 'Letter', hint: '21.6 × 27.9 ס"מ', widthTwips: 12240, heightTwips: 15840, code: '1' },
-  /**
-   * A5 — הגודל של קונטרס וחוברת, ולכן הוא כאן ולא ברשימת „גדלים נוספים”
-   * דמיונית: זהו הפורמט השני בשכיחותו בספרי קודש אחרי A4, והוא מה שתבנית
-   * „קונטרס A5” (engine/templates.ts) מבקשת. בלעדיו התבנית הייתה מייצרת A4
-   * ומודיעה על כך — כלומר כרטיס שמצייר גיליון קטן ומסמך שיוצא גדול.
-   *
-   * המידות: 148 × 210 מ״מ בתקן ISO. ‏148 מ״מ = ‎148/25.4×1440 = 8390.55 →
-   * 8391 twips, ו-210 מ״מ = 11906 twips. שהגובה של A5 שווה בדיוק לרוחב של A4
-   * אינו צירוף מקרים אלא ההגדרה של הסדרה: כל גודל הוא חצייה של קודמו לרוחב.
-   * `code` הוא `w:code` של Word ל-A5 (‏`dmPaperSize` = 11).
-   */
-  { id: 'a5', label: 'A5', hint: '14.8 × 21 ס"מ', widthTwips: 8391, heightTwips: 11906, code: '11' },
-];
+export { PAPER_SIZES, type PaperSize } from './paper-sizes';
+import { PAPER_SIZES, type PaperSize } from './paper-sizes';
 
 export type PageOrientation = 'portrait' | 'landscape';
 
@@ -391,6 +362,13 @@ type Sections = NonNullable<PageSetupDocumentApi['sections']>;
 /** אינצ'ים מ-twips, מעוגל לשש ספרות: `round(x * 1440)` במנוע מחזיר את ה-twips המדויקים. */
 export function twipsToInches(twips: number): number {
   return twips / TWIPS_PER_INCH;
+}
+
+/** הסירוב של 2.31+ לקוד נייר שאינו הקוד הקיים של המקטע (ראו `setPageSize`). */
+export function isPaperSizeRejection(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  const message = String((error as { message?: unknown } | null)?.message ?? error);
+  return code === 'INVALID_INPUT' && message.includes('paperSize');
 }
 
 function unavailable(failedAction: string, detail: string, reason: string): CommandOutcome {
@@ -859,15 +837,20 @@ export function applyPaperSize(
     (sections) => {
       const setPageSetup = sections.setPageSetup;
       if (!setPageSetup) return null;
-      return (section, target) => {
+      return async (section, target) => {
         // בלי החלפה כאן נשארת סתירה בין `w:orient` ובין המידות בפועל.
         const { width, height } = sizeOf(section);
-        return setPageSetup({
-          target,
-          width: twipsToInches(width),
-          height: twipsToInches(height),
-          paperSize: size.code,
-        });
+        const input = { target, width: twipsToInches(width), height: twipsToInches(height) };
+        try {
+          return await setPageSetup({ ...input, paperSize: size.code });
+        } catch (error) {
+          // superdoc 2.31+: `paperSize` זורק INVALID_INPUT ("no named paper sizes are
+          // defined, so only the paper code the section already has is accepted"), ב-2.30
+          // הוא נבלע בשקט. נמדד: C:\OTZ\superdoc-measurements\issues\4139-…\scenario-split.mjs.
+          // המידות לבדן עדיין נכתבות; `w:code` נשאר הישן — עדיף על דף שלא השתנה כלל.
+          if (!isPaperSizeRejection(error)) throw error;
+          return setPageSetup(input);
+        }
       };
     },
     {

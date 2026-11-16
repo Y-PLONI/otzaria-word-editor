@@ -885,6 +885,31 @@ describe('applyPaperSize — מקום לטקסט', () => {
     const { host } = fakeEngine({ startWidth: 11906, startHeight: 16838 });
     expect(await applyPaperSize(host, 'letter')).toEqual({ ok: true });
   });
+
+  it('מנוע שדוחה paperSize (2.31+) — המידות נכתבות בלעדיו', async () => {
+    const { host, xml } = fakeEngine({ startWidth: 11906, startHeight: 16838 });
+    const sections = (host as unknown as { activeEditor: { doc: { sections: Record<string, (input: Record<string, unknown>) => unknown> } } }).activeEditor.doc.sections;
+    const original = sections.setPageSetup!;
+    sections.setPageSetup = (input) => {
+      if (input.paperSize !== undefined) {
+        throw Object.assign(new Error('sections.setPageSetup.paperSize is not supported: no named paper sizes are defined'), { code: 'INVALID_INPUT' });
+      }
+      return original(input);
+    };
+
+    expect(await applyPaperSize(host, 'letter')).toEqual({ ok: true });
+    expect(xml.get('s0')!.pgSz).toMatchObject({ w: 12240, h: 15840 });
+  });
+
+  it('שגיאה אחרת מהמנוע אינה נבלעת', async () => {
+    const { host } = fakeEngine({ startWidth: 11906, startHeight: 16838 });
+    const sections = (host as unknown as { activeEditor: { doc: { sections: Record<string, (input: Record<string, unknown>) => unknown> } } }).activeEditor.doc.sections;
+    sections.setPageSetup = () => {
+      throw Object.assign(new Error('section not found'), { code: 'TARGET_NOT_FOUND' });
+    };
+
+    expect(await applyPaperSize(host, 'letter')).toMatchObject({ ok: false });
+  });
 });
 
 describe('applyPageMargins — מקום לטקסט', () => {
