@@ -81,6 +81,15 @@
  */
 export const ZOOM_PAGE_CLASS = 'superdoc-page';
 
+/**
+ * superdoc 2.30: המיכל שנושא את הגודל **המוגדל** של ערימת העמודים (`width`/`height`
+ * inline), ובתוכו `ts-root` עם `transform: scale(z)`. העמודים והפריסה שבתוכו ממוקמים
+ * `absolute`, ולכן ריפוד על `.superdoc-layout` (שב-2.23 עבד) אינו מזיז אותם — הריפוד
+ * של „המשטח האפור” (styles/shell.css) יושב כאן, מחוץ ל-scale, ומוכפל ב-`--otzaria-zoom`.
+ * נמדד בדף SuperDoc נקי (C:\OTZ\superdoc-measurements\issues\contract-page-ancestors).
+ */
+export const ZOOM_BOX_CLASS = 'ts-zoom-box';
+
 /** אחוז הזום כמספר יחס (`1.5` ל-150%). */
 export const ZOOM_VAR = '--otzaria-zoom';
 

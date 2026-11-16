@@ -146,7 +146,8 @@
      ראו engine/print.ts) — אותו אלמנט שב-shell.css נקרא `.presentation-editor`
      — ובאותה ספציפיות בדיוק. שתי ההצהרות `important`, והמנצחת היא המאוחרת:
      main.ts טוען את print.css אחרי shell.css. */
-  .editor-stack__host .superdoc-layout {
+  .editor-stack__host .superdoc-layout,
+  .editor-stack__host .ts-zoom-box {
     padding-block: 0 !important;
   }
 

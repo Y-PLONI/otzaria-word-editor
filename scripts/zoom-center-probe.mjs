@@ -74,7 +74,7 @@ const MEASURE = `(async () => {
   const q = (s) => document.querySelector(s);
   const host = q('.editor-stack__host');
   const page = q('.superdoc-page');
-  const wrapper = q('.presentation-editor');
+  const wrapper = (q('.presentation-editor') ?? q('.superdoc-layout'));
   if (!host || !page || !wrapper) return null;
 
   const edges = () => {
