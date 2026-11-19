@@ -205,6 +205,14 @@ export const COLUMN_GAP_TWIPS = 720;
  */
 interface SectionItem {
   address?: unknown;
+  index?: number;
+  /**
+   * אינדקסי הפסקאות בגוף, כמו `ordinal` של `blocks.list`. ב-2.15 נמדד טווח קצר
+   * מדי במקטע האחרון (ראו docs/engine-gaps.md); הקורא כאן מותח אותו עד סוף הגוף.
+   */
+  range?: { startParagraphIndex?: number; endParagraphIndex?: number };
+  /** `<w:type>` של המקטע: איך הוא **מתחיל**. בלי ערך = `nextPage`. */
+  breakType?: SectionBreakType | null;
   pageSetup?: { width?: number; height?: number; orientation?: string };
   /** שולי הדף, באינצ'ים — אותה יחידה שבה `setPageMargins` מקבל אותם. */
   margins?: { top?: number; right?: number; bottom?: number; left?: number };
@@ -292,8 +300,33 @@ export interface PageSetupDocumentApi {
       borders: PageBordersInput;
     }) => MaybePromise<DocReceipt>;
     clearPageBorders?: (input: { target: unknown }) => MaybePromise<DocReceipt>;
+    setBreakType?: (input: { target: unknown; breakType: SectionBreakType }) => MaybePromise<DocReceipt>;
+  };
+  /** מכאן ועד `history`: רק בשביל `applyColumnsToSelection`. */
+  selection?: {
+    current?: () => MaybePromise<
+      { empty?: boolean; target?: { segments?: readonly { blockId?: string }[] } } | null | undefined
+    >;
+  };
+  blocks?: {
+    list?: (query: { nodeIds: string[] } | { offset: number; limit: number }) => MaybePromise<
+      { blocks?: readonly { nodeId?: string; ordinal?: number }[]; total?: number } | null | undefined
+    >;
+  };
+  create?: {
+    sectionBreak?: (input: {
+      at: { kind: 'before' | 'after'; target: { kind: 'block'; nodeType: 'paragraph'; nodeId: string } };
+      breakType: SectionBreakType;
+      representation: 'attachToPreviousParagraph';
+    }) => MaybePromise<DocReceipt>;
+  };
+  history?: {
+    beginGroup?: () => { groupId: string };
+    endGroup?: (input: { groupId: string }) => unknown;
   };
 }
+
+export type SectionBreakType = 'continuous' | 'nextPage' | 'evenPage' | 'oddPage';
 
 /** צד אחד של `<w:pgBorders>`, בשמות של החוזה. `style` הוא `string` חופשי בו — ראו הערת הפתיחה. */
 export interface PageBorderSide {
@@ -391,6 +424,8 @@ async function applyToSections(
     guard?: (section: SectionItem) => string | null;
     /** הודעת-מידע על הצלחה, נגזרת מהמקטעים שנכתבו בפועל. */
     note?: (sections: readonly SectionItem[]) => string | undefined;
+    /** אילו מקטעים לכתוב. בלעדיו — כולם. */
+    only?: (section: SectionItem, all: readonly SectionItem[]) => boolean;
   } = {},
 ): Promise<CommandOutcome> {
   const doc = (host as PageSetupHost | null | undefined)?.activeEditor?.doc;
@@ -409,7 +444,9 @@ async function applyToSections(
     return { ok: false, message: thrownText(failedAction, error), reason: 'threw' };
   }
 
-  const targets = items.filter((item) => item.address !== undefined && item.address !== null);
+  const targets = items.filter(
+    (item) => item.address !== undefined && item.address !== null && (extras.only?.(item, items) ?? true),
+  );
   if (targets.length === 0) {
     return unavailable(failedAction, 'לא נמצא מקטע במסמך', 'target-unresolved');
   }
@@ -900,21 +937,174 @@ export function applyColumns(
     });
   }
 
-  return applyToSections(
-    host,
-    `שינוי מספר העמודות ל-${count} נכשל`,
-    (sections) => {
-      const setColumns = sections.setColumns;
-      if (!setColumns) return null;
-      return (_section, target) =>
-        setColumns({
-          target,
-          count,
-          gap: twipsToInches(COLUMN_GAP_TWIPS),
-          equalWidth: true,
-        });
+  return applyToSections(host, columnsFailure(count), pickSetColumns(count));
+}
+
+function columnsFailure(count: number): string {
+  return `שינוי מספר העמודות ל-${count} נכשל`;
+}
+
+function pickSetColumns(count: number): Parameters<typeof applyToSections>[2] {
+  return (sections) => {
+    const setColumns = sections.setColumns;
+    if (!setColumns) return null;
+    return (_section, target) =>
+      setColumns({
+        target,
+        count,
+        gap: twipsToInches(COLUMN_GAP_TWIPS),
+        equalWidth: true,
+      });
+  };
+}
+
+/** הפסקה האחרונה של מקטע. המקטע האחרון נמתח עד סוף הגוף — ראו `SectionItem.range`. */
+function sectionEnd(section: SectionItem, all: readonly SectionItem[], bodyLast: number): number | undefined {
+  const isLast = section === all[all.length - 1];
+  return isLast ? bodyLast : section.range?.endParagraphIndex;
+}
+
+interface SelectedSpan {
+  firstId: string;
+  lastId: string;
+  first: number;
+  last: number;
+  /** האינדקס של הפסקה האחרונה בגוף. */
+  bodyLast: number;
+}
+
+/**
+ * הפסקאות שבבחירה, כאינדקסים בגוף. `null` כשאין מה לתחום: בחירה ריקה, בחירה
+ * שאינה בגוף (תא טבלה, כותרת — `blocks.list({nodeIds})` אינו מחזיר אותה), או
+ * מנוע שאינו חושף את אחת הקריאות. אז הפעולה חלה על המסמך, כמו לפני 2.33.
+ */
+async function selectedSpan(doc: PageSetupDocumentApi): Promise<SelectedSpan | null> {
+  const current = await doc.selection?.current?.();
+  const segments = current?.target?.segments ?? [];
+  if (current?.empty !== false || segments.length === 0) return null;
+  const firstId = segments[0]?.blockId;
+  const lastId = segments[segments.length - 1]?.blockId;
+  if (!firstId || !lastId || !doc.blocks?.list) return null;
+
+  const listed = await doc.blocks.list({ nodeIds: firstId === lastId ? [firstId] : [firstId, lastId] });
+  const ordinalOf = (id: string) => listed?.blocks?.find((block) => block.nodeId === id)?.ordinal;
+  const first = ordinalOf(firstId);
+  const last = ordinalOf(lastId);
+  // `total` של שאילתה עם `nodeIds` הוא מספר התוצאות המסוננות (נמדד ב-2.33: 2 מתוך 5),
+  // ולא גודל הגוף. את הגודל נותנת שאילתה בלי סינון.
+  const total = (await doc.blocks.list({ offset: 0, limit: 1 }))?.total;
+  if (first === undefined || last === undefined || typeof total !== 'number') return null;
+  return { firstId, lastId, first, last, bodyLast: total - 1 };
+}
+
+/**
+ * „עמודות” מהרצועה, כמו ב-Word: עם טקסט מסומן — רק עליו; בלי — על המסמך
+ * (`applyColumns`).
+ *
+ * Word עוטף את הבחירה בשני מעברי מקטע **רציפים** ומחיל `w:cols` על מה
+ * שביניהם. כאן אותו דבר, בשלושה צעדים (נמדד על 2.33.0 בדף נקי, ראו
+ * superdoc-measurements/issues/contract-columns-selection):
+ *
+ * 1. `create.sectionBreak` לפני הפסקה הראשונה ואחרי האחרונה, עם
+ *    `attachToPreviousParagraph` כדי שלא תיוולד פסקה ריקה. מעבר שנופל על גבול
+ *    קיים (תחילת הגוף, סופו, או תחילת מקטע) אינו נוצר. עד 2.32 המקטע שנוצר כך
+ *    לא הופיע ב-`sections.list` (#4139), ולכן זה דורש 2.33.
+ * 2. `<w:type>` מתאר איך מקטע **מתחיל**. המעבר שאחרי הבחירה משאיר את המקטע
+ *    שאחריו עם הסוג של המקטע המקורי, בדרך כלל `nextPage`. בלי תיקון, הטקסט
+ *    שאחרי הבחירה קפץ לעמוד חדש (נמדד: „four” בעמוד 2). לכן כל מקטע שמתחיל
+ *    בגבול חדש מקבל `continuous`, וכל מקטע שמתחיל בגבול ישן מקבל בחזרה את
+ *    הסוג שהיה לו.
+ * 3. `setColumns` על המקטעים שבתוך הבחירה.
+ *
+ * **ביטול:** שני המעברים נכנסים לקבוצת `history` אחת. `setBreakType`
+ * ו-`setColumns` נזרקים בתוך קבוצה („cannot run inside an active history
+ * group”), ולכן הם רצים אחריה. Ctrl+Z מבטל אותם בצעדים נפרדים, כמו היום
+ * בשינוי עמודות במסמך שיש בו כמה מקטעים.
+ */
+export async function applyColumnsToSelection(host: PageSetupTarget, count: number): Promise<CommandOutcome> {
+  const doc = (host as PageSetupHost | null | undefined)?.activeEditor?.doc;
+  const create = doc?.create?.sectionBreak;
+  const list = doc?.sections?.list;
+  if (!doc || !create || !list || !Number.isInteger(count) || count < 1) return applyColumns(host, count);
+
+  const failedAction = columnsFailure(count);
+  let span: SelectedSpan | null;
+  let before: readonly SectionItem[];
+  try {
+    span = await selectedSpan(doc);
+    if (!span) return applyColumns(host, count);
+    before = (await list())?.items ?? [];
+  } catch (error) {
+    return { ok: false, message: thrownText(failedAction, error), reason: 'threw' };
+  }
+
+  // הגבולות הקיימים, עם הסוג של המקטע שמתחיל בכל אחד.
+  const originalStarts = new Map<number, SectionBreakType | null>();
+  for (const section of before) {
+    const start = section.range?.startParagraphIndex;
+    if (start !== undefined) originalStarts.set(start, section.breakType ?? null);
+  }
+
+  const { first, last, firstId, lastId, bodyLast } = span;
+  const at = (kind: 'before' | 'after', nodeId: string) => ({
+    at: { kind, target: { kind: 'block' as const, nodeType: 'paragraph' as const, nodeId } },
+    breakType: 'continuous' as const,
+    representation: 'attachToPreviousParagraph' as const,
+  });
+  const breaks = [
+    first > 0 && !originalStarts.has(first) ? at('before', firstId) : null,
+    last < bodyLast && !originalStarts.has(last + 1) ? at('after', lastId) : null,
+  ].filter((input) => input !== null);
+
+  if (breaks.length > 0) {
+    const group = doc.history?.beginGroup?.();
+    try {
+      for (const input of breaks) {
+        const receipt = await create(input);
+        if (receipt?.success === false) {
+          return { ok: false, message: receiptFailureText(failedAction, receipt), reason: receipt.failure?.code };
+        }
+      }
+    } catch (error) {
+      return { ok: false, message: thrownText(failedAction, error), reason: 'threw' };
+    } finally {
+      if (group) doc.history?.endGroup?.({ groupId: group.groupId });
+      invalidateDocumentReads(doc);
+    }
+
+    const fixedTypes = await applyToSections(
+      host,
+      failedAction,
+      (sections) => {
+        const setBreakType = sections.setBreakType;
+        if (!setBreakType) return null;
+        return (section, target) => {
+          const start = section.range?.startParagraphIndex ?? -1;
+          const wanted = originalStarts.has(start) ? (originalStarts.get(start) ?? 'nextPage') : 'continuous';
+          return setBreakType({ target, breakType: wanted });
+        };
+      },
+      {
+        // המקטע הראשון: הסוג שלו אינו משפיע על דבר. השאר — רק מי שהסוג שלו שגוי.
+        only: (section) => {
+          const start = section.range?.startParagraphIndex;
+          if (start === undefined || start === 0) return false;
+          const wanted = originalStarts.has(start) ? (originalStarts.get(start) ?? 'nextPage') : 'continuous';
+          return (section.breakType ?? 'nextPage') !== wanted;
+        },
+      },
+    );
+    // „לא נמצא מקטע” כאן = אין מה לתקן.
+    if (!fixedTypes.ok && fixedTypes.reason !== 'target-unresolved') return fixedTypes;
+  }
+
+  return applyToSections(host, failedAction, pickSetColumns(count), {
+    only: (section, all) => {
+      const start = section.range?.startParagraphIndex;
+      const end = sectionEnd(section, all, bodyLast);
+      return start !== undefined && end !== undefined && start <= last && end >= first;
     },
-  );
+  });
 }
 
 /* ------------------------------------------------------------------ */

@@ -213,7 +213,7 @@ import {
   PAGE_BORDER_PRESETS,
   PAPER_SIZES,
   VERTICAL_ALIGNS,
-  applyColumns,
+  applyColumnsToSelection,
   applyHeaderDistance,
   applyLineNumbering,
   applyMarginPreset,
@@ -351,7 +351,7 @@ function onPaperSize(id: string): void {
 }
 
 function onColumns(id: string): void {
-  void run('page-columns', () => applyColumns(superdoc.value, Number(id)));
+  void run('page-columns', () => applyColumnsToSelection(superdoc.value, Number(id)));
 }
 
 function onLineNumbering(id: string): void {

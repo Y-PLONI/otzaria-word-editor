@@ -74,7 +74,8 @@
     "preview": "vite preview",
     "check:footnote-format": "node scripts/qa/footnote-run-format-qa.mjs",
     "check:word-delete": "node scripts/qa/word-delete-qa.mjs",
-    "check:dictation-safety": "node scripts/qa/dictation-safety-qa.mjs"
+    "check:dictation-safety": "node scripts/qa/dictation-safety-qa.mjs",
+    "check:columns-selection": "node scripts/qa/columns-selection-qa.mjs"
   },
   "dependencies": {
     "superdoc": "2.33.0",
