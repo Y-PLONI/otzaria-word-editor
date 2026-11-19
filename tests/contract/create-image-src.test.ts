@@ -29,9 +29,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { imagePayload, isEmbeddableImageSrc } from '../../src/engine/payloads';
 
-const MEASURED_ON = '2.30.0';
+const MEASURED_ON = '2.33.0';
 
-/** מה ש-`create.image` של MEASURED_ON עשה עם כל צורה (נמדד 12.11.2026). */
+/** מה ש-`create.image` של MEASURED_ON עשה עם כל צורה (נמדד 12.11.2026 על 2.30.0, ושוב 19.11.2026 על 2.33.0 — זהה). */
 const ENGINE_ACCEPTS: Record<string, boolean> = {
   'data:image/png;base64': true,
   'data:image/jpeg;base64': true,
