@@ -88,7 +88,7 @@
  */
 
 import {
-  CARET_SELECTOR,
+  visibleCaretRect,
   atDocumentEdge,
   blockIdOf,
   blockStart,
@@ -392,7 +392,7 @@ export function installRtlVerticalArrows({
       return;
     }
 
-    const caretRect = host.querySelector(CARET_SELECTOR)?.getBoundingClientRect();
+    const caretRect = visibleCaretRect(host);
     if (!caretRect) {
       passToEngine();
       return;

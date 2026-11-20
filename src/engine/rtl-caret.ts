@@ -203,7 +203,7 @@
  */
 
 import {
-  CARET_SELECTOR,
+  visibleCaretRect,
   atDocumentEdge,
   blockIdOf,
   blockStart,
@@ -786,7 +786,7 @@ export function installRtlVisualArrows({ host, superdoc }: RtlCaretOptions): Rtl
       return;
     }
 
-    const caretRect = host.querySelector(CARET_SELECTOR)?.getBoundingClientRect();
+    const caretRect = visibleCaretRect(host);
     if (!caretRect) return;
     const caretY = (caretRect.top + caretRect.bottom) / 2;
 

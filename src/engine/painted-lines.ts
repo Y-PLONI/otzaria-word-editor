@@ -168,6 +168,24 @@ export function caretSlots(chars: readonly PaintedChar[], lineRtl: boolean): Car
 /** הסמן המצויר של המנוע. */
 export const CARET_SELECTOR = '.sd-v2-local-selection-caret';
 
+/**
+ * המלבן של הסמן **הנראה**, או `null`.
+ *
+ * נמדד ב-superdoc 2.33: אלמנטי סמן של מסמכים שנפתחו קודם נשארים ב-DOM בגודל
+ * אפס (0,0,0), והסמן החי בא אחריהם — `querySelector` החזיר את הישן, וחץ אנכי
+ * בסוף המסמך יצא מעמודה 0 ונמסר למנוע (שער rtl-vertical-caret, „פסקה גולשת”).
+ */
+export function visibleCaretRect(host: ParentNode): DOMRect | null {
+  let fallback: DOMRect | null = null;
+  for (const el of Array.from(host.querySelectorAll(CARET_SELECTOR))) {
+    const rect = el.getBoundingClientRect();
+    if (rect.height > 0) return rect;
+    // אלמנט שאינו מצויר כלל יושב בדיוק על (0,0) בגודל אפס; כל מלבן אחר הוא מיקום.
+    if (!fallback && (rect.left !== 0 || rect.top !== 0)) fallback = rect;
+  }
+  return fallback;
+}
+
 /** ה-fragment של פסקה. */
 // superdoc 2.30: ה-fragment (`ts-para superdoc-fragment`) אינו נושא טווח בעצמו; ראו `carriedRange`.
 const FRAGMENT_SELECTOR = '[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]';
