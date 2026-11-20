@@ -83,7 +83,8 @@ const paintedLines = () =>
         var box = line.getBoundingClientRect();
         return { id: line.closest('[data-source-node-id]').getAttribute('data-source-node-id'),
           // superdoc 2.30: הטווח אינו על השורה; שורה ריקה היא שורה בלי נושא טקסט.
-          empty: line.hasAttribute('data-pm-start') ? line.getAttribute('data-pm-start') === line.getAttribute('data-pm-end') : !line.querySelector('.superdoc-text-run:not(.superdoc-empty-run), .superdoc-tab'),
+          // superdoc 2.33: גם סמן המספור נושא טאב-סיומת (superdoc-marker-suffix-tab), והוא אינו תוכן.
+          empty: line.hasAttribute('data-pm-start') ? line.getAttribute('data-pm-start') === line.getAttribute('data-pm-end') : !Array.prototype.some.call(line.querySelectorAll('.superdoc-text-run:not(.superdoc-empty-run), .superdoc-tab'), function (el) { return !el.closest('.superdoc-list-marker, .superdoc-marker-suffix-space, .superdoc-marker-suffix-tab'); }),
           box: [box.left, box.right], ink: [ink.left, ink.right], top: box.top, bottom: box.bottom };
       }))`,
     )

@@ -199,6 +199,7 @@ try {
   }
   const full = status?.text ?? '';
 
+  let truncationChecked = false;
   let coveredRows = 0;
   let outsideRows = 0;
   for (const width of WIDTHS) {
@@ -232,22 +233,31 @@ try {
       report.pass(`${width}px — כל הקבוצות בתוך הפס`);
     }
 
-    if (width === TRUNCATION_WIDTH) {
-      await shoot('narrow-window-560');
+    /*
+     * הבקרה ההפוכה נמדדת ברוחב הראשון, מ-560 ומטה, שבו ההודעה כבר אינה נכנסת.
+     * ב-superdoc 2.33 שורת המצב קצרה יותר, וההודעה בת 52 התווים נכנסת שלמה
+     * ב-560 (נמדד: חתוכה מ-480). ב-560 עצמו נבדק אז שהיא מוצגת במלואה.
+     */
+    if (width <= TRUNCATION_WIDTH && !truncationChecked) {
       const message = data.message;
+      if (width === TRUNCATION_WIDTH) await shoot('narrow-window-560');
       if (!message) {
-        report.fail('ההודעה קוצרה ולא הוסתרה', 'אין אלמנט הודעה בשורת המצב');
-      } else if (!message.clipped) {
-        report.fail('ההודעה קוצרה ולא הוסתרה', 'ההודעה אינה חתוכה — ייתכן שהיא נעלמה או שהמדידה אינה על הרוחב שדווח');
+        truncationChecked = true;
+        report.fail('ההודעה קוצרה ולא הוסתרה', `אין אלמנט הודעה בשורת המצב (${width}px)`);
       } else if (message.tip !== full || message.text !== full) {
+        truncationChecked = true;
         report.fail(
           'הטקסט המלא נשאר נגיש',
-          `טולטיפ „${message.tip.slice(0, 30)}…” מול הודעה „${full.slice(0, 30)}…”`,
+          `${width}px: טולטיפ „${message.tip.slice(0, 30)}…” מול הודעה „${full.slice(0, 30)}…”`,
         );
-      } else {
-        report.pass('ההודעה קוצרה ולא הוסתרה', 'חתוכה, והטקסט המלא בטולטיפ');
+      } else if (message.clipped) {
+        truncationChecked = true;
+        report.pass('ההודעה קוצרה ולא הוסתרה', `${width}px: חתוכה, והטקסט המלא בטולטיפ`);
       }
     }
+  }
+  if (!truncationChecked) {
+    report.fail('ההודעה קוצרה ולא הוסתרה', 'ההודעה לא נחתכה באף רוחב — ייתכן שהיא נעלמה או שהמדידה אינה על הפס');
   }
 
   if (!coveredRows && !outsideRows) {

@@ -54,7 +54,11 @@ try {
  console.log('PASS empty hyperlink remnant');
  // Keep the application's supported custom and mail links, not only HTTPS.
  for (const href of ['mailto:reader@example.org']) {
-   const end=await ask(`${d}.getText({}).then(t=>t.length)`);
+   // A space first: from superdoc 2.33 getText() ends exactly at the tracked link, and a
+   // caret on a link edge is refused on purpose (nested links, #4151) — see insertHyperlinkAtCaret.
+   const textEnd=await ask(`${d}.getText({}).then(t=>t.length)`);
+   await ask(`${d}.insert({type:'text',value:' ',target:${JSON.stringify(at(textEnd))}})`);
+   const end=textEnd+1;
    assert.deepEqual(await ask(`__links.insertHyperlinkAtCaret(window.__qa.sd(),${JSON.stringify({href,text:'scheme',at:at(end)})})`),{ok:true});
  }
  assert.equal(await ask(`__links.insertHyperlinkAtCaret(window.__qa.sd(),${JSON.stringify({href:'otzaria://open/book/42?index=7',text:'custom',at:at(0)})})`),null);
