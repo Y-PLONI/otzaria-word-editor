@@ -136,6 +136,9 @@ try {
       if (!t || t.nodeType !== 3) continue;
       const i = t.data.indexOf('12345');
       if (i < 0) continue;
+      // superdoc 2.33 גולל אוטומטית כשהעכבר בגרירה קרוב (40px) לקצה מיכל הגלילה,
+      // ובחלון ה-QA הנמוך השורה הזאת יושבת שם. במרכז אין גלילה.
+      run.scrollIntoView({ block: 'center' });
       const r = document.createRange();
       r.setStart(t, i + 1);
       r.setEnd(t, i + 2);

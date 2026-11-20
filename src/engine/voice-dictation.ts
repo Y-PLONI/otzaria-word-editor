@@ -78,7 +78,11 @@ interface SuperDocLike {
       apply?: (target: unknown) => { ok?: boolean } | undefined;
     };
   };
-  activeEditor?: { doc?: DocLike };
+  activeEditor?: {
+    doc?: DocLike;
+    editCommands?: { text?: { enter?: () => Promise<{ status?: string; receipt?: { success?: boolean } } | undefined> } };
+    host?: { readLiveSelectionSyncSnapshot?: () => { selectionTarget?: SelectionTargetLike | null } | null };
+  };
 }
 
 function collapsedTarget(at: DictationPoint, from: number, to: number): Record<string, unknown> {
@@ -114,6 +118,27 @@ export function superdocTarget(host: SuperDoc | null, container?: HTMLElement | 
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     return false;
+  }
+
+  /**
+   * ירידת שורה דרך פקודת Enter של המנוע, על הסמן. נמדד ב-superdoc 2.33:
+   * `blocks.split` מחוץ לגוף המסמך מחזיר `CAPABILITY_UNAVAILABLE` („blocks.split
+   * in a non-body story is not implemented yet”), ואילו `editCommands.text.enter`
+   * בהערת שוליים מפצל את הפסקה ומשאיר את הסמן בתחילת החדשה (issues/footnote-blocks-split).
+   */
+  async function enterAt(at: DictationPoint, offset: number, guard?: DictationMutationGuard): Promise<DictationPoint | null> {
+    const editor = sd?.activeEditor;
+    const enter = editor?.editCommands?.text?.enter;
+    if (typeof enter !== 'function') return null;
+    if (!(await placeCaret(at, offset, guard))) return null;
+    if (guard && !guard.isActive()) return null;
+    const outcome = await enter.call(editor?.editCommands?.text);
+    if (guard && !guard.isActive()) return null;
+    if (outcome?.receipt?.success === false) return null;
+    const after = editor?.host?.readLiveSelectionSyncSnapshot?.()?.selectionTarget;
+    const blockId = after?.end?.blockId;
+    if (typeof blockId !== 'string' || blockId === at.blockId || after?.end?.offset !== 0) return null;
+    return { blockId, offset: 0, story: at.story };
   }
 
   return {
@@ -179,6 +204,10 @@ export function superdocTarget(host: SuperDoc | null, container?: HTMLElement | 
         offset,
       });
       if (guard && !guard.isActive()) return null;
+      const failure = (result as { failure?: { code?: string } } | undefined)?.failure;
+      if (result?.success === false && failure?.code === 'CAPABILITY_UNAVAILABLE') {
+        return enterAt(at, offset, guard);
+      }
       const nodeId = result?.success === false ? undefined : result?.inserted?.nodeId;
       if (!nodeId) return null;
       const next: DictationPoint = { blockId: nodeId, offset: 0, story: at.story };

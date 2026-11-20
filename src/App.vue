@@ -2181,6 +2181,15 @@ async function guardHeavyAction<T>(action: () => Promise<T>): Promise<T> {
 
 provide(HEAVY_ACTION_GUARD, guardHeavyAction);
 
+/**
+ * מפתח השוואה לבחירה: המיקום בלבד. `captureState` הוא גיבוב של מצב המסמך, ונמדד
+ * ב-superdoc 2.33 שהוא משתנה אחרי כל כתיבה (כאן — יצירת הסגנון) גם כשהבחירה
+ * עצמה לא זזה; השוואה איתו דיווחה „הבחירה השתנתה” בכל יצירה+החלה.
+ */
+function selectionKey(target: unknown): string {
+  return JSON.stringify(target, (key, value) => (key === 'captureState' ? undefined : value));
+}
+
 /** Named style edits are template transactions on the originating instance, never a reopen. */
 const styleEditsInFlight = new Set<DocumentSession>();
 async function applyStyleEdit(
@@ -2191,7 +2200,7 @@ async function applyStyleEdit(
   const current = swap?.current;
   if (!session || !current) return { ok: false, message: 'אין מסמך פתוח', reason: 'not-ready' };
   if (isOpenBusy() || styleEditsInFlight.has(session)) return { ok: false, message: 'המסמך עסוק', reason: 'not-ready' };
-  const selectionAtStart = options.applyToSelection ? JSON.stringify(current.ui.selection.getSnapshot().selectionTarget) : null;
+  const selectionAtStart = options.applyToSelection ? selectionKey(current.ui.selection.getSnapshot().selectionTarget) : null;
   styleEditsInFlight.add(session);
   const release = session.save.hold({ maxMs: HEAVY_ACTION_HOLD_MAX_MS });
   try {
@@ -2203,7 +2212,7 @@ async function applyStyleEdit(
     if (activeSession.value !== session || swap?.current !== current) {
       return { ok: false, message: 'המסמך הוחלף באמצע הפעולה', reason: 'superseded' };
     }
-    if (options.applyToSelection && JSON.stringify(current.ui.selection.getSnapshot().selectionTarget) !== selectionAtStart) {
+    if (options.applyToSelection && selectionKey(current.ui.selection.getSnapshot().selectionTarget) !== selectionAtStart) {
       return { ok: false, message: 'הבחירה השתנתה באמצע הפעולה', reason: 'superseded' };
     }
     const edited = await applyLiveStyleEdit(current.superdoc, xml, edit, revision);
@@ -2211,16 +2220,17 @@ async function applyStyleEdit(
     // Even if a tab changed while the worker processed the transaction, it belongs to this session.
     session.save.markDirty();
     if (options.applyToSelection && edited.id && activeSession.value === session && swap?.current === current && commandAdapter.value) {
-      if (JSON.stringify(current.ui.selection.getSnapshot().selectionTarget) !== selectionAtStart) {
+      const selectionNow = current.ui.selection.getSnapshot().selectionTarget;
+      if (selectionKey(selectionNow) !== selectionAtStart) {
         return { ok: false, message: 'הסגנון נוצר, אך לא הוחל משום שהבחירה השתנתה', reason: 'selection-changed' };
       }
       // superdoc 2.30: `templates.apply` משאיר את הבחירה של ה-UI לא שמישה עד
       // לחיצה הבאה — `linked-style` מחזיר `false` גם על סגנון קיים (נמדד על דף
       // נקי; דווח ב-superdoc/docx-editor#4152). כתיבה חוזרת של אותה בחירה מחזירה
       // אותה לחיים; הבחירה כבר נבדקה למעלה כזהה לזו שבתחילת הפעולה.
-      if (selectionAtStart) {
+      if (selectionAtStart && selectionNow) {
         try {
-          await current.ui.selection.apply?.(JSON.parse(selectionAtStart));
+          await current.ui.selection.apply?.(selectionNow);
         } catch {
           /* הפקודה עדיין תנסה; כשל שלה מדווח כרגיל */
         }

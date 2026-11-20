@@ -130,3 +130,12 @@
 .superdoc-text-run[data-owe-bidi-edge='rtl'] {
   direction: rtl;
 }
+
+/* ¶ של המנוע (superdoc 2.33 מצייר אותו בעצמו כשסימני העיצוב דלוקים) — מוסתר.
+   נמדד: בפסקה עברית הוא מצויר בצד הלא נכון — סוף שורה לטינית בקצה הימני (686)
+   ופסקה ריקה בקצה השמאלי (87), הפוך מ-Word. ה-¶ שלנו (PilcrowOverlay.vue,
+   formatting-marks-layer.ts) מעוגן לסוף הלוגי של הריצה האחרונה. בלי `display:none`
+   גם הטקסט המצויר של הפסקה כולל „¶”, והשוואת הפסקה לטקסט שלה נכשלת. */
+.superdoc-formatting-paragraph-mark {
+  display: none !important;
+}

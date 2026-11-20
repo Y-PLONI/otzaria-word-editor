@@ -121,6 +121,12 @@ async function rtlLinesNow() {
 }
 
 async function caretAt(line) {
+  // השורה נגללת למרכז ונמדדת מחדש: בחלון ה-QA הנמוך שורה בתחתית נמצאת מחוץ
+  // למיכל הגלילה, ולחיצה עליה נחתה על המיכל עצמו (נמדד ב-superdoc 2.33).
+  await app.js(`document.querySelector('.superdoc-fragment[data-source-node-id="${line.blockId}"]')?.scrollIntoView({ block: 'center' })`);
+  await app.sleep(200);
+  const fresh = (await paintedLines()).find((l) => l.blockId === line.blockId && l.startOffset === line.startOffset);
+  if (fresh) line = fresh;
   await app.clickAt(line.x, line.y);
   await app.sleep(500);
   return selection();

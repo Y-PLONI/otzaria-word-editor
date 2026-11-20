@@ -108,6 +108,8 @@ describe('סלקטורים בגלובלים', () => {
     'superdoc',
     'sd-v2-local-selection-caret',
     'superdoc-empty-run',
+    // ה-¶ שהמנוע מצייר מ-superdoc 2.33, מוסתר ב-engine-chrome.css (שם הנימוק).
+    'superdoc-formatting-paragraph-mark',
   ]);
 
   it('כל מחלקה בסלקטור קיימת בקומפוננטה או בקוד', () => {

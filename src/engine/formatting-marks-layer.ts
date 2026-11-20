@@ -114,6 +114,10 @@ function canonicalTarget(text: string): string {
   return text.replace(/\t/g, '');
 }
 
+function withoutSpaces(text: string): string {
+  return text.replace(/\s/g, '');
+}
+
 function isWhitespaceOnly(text: string): boolean {
   return text.length > 0 && /^\s+$/.test(text);
 }
@@ -244,8 +248,16 @@ export function buildMappedPilcrowMarks(
     const painted = end.runs.map((run) => run.text).join('');
     if (target.length === 0) {
       if (!isWhitespaceOnly(painted)) continue;
-    } else if (!painted || (end.continuesFromPrevious ? !target.endsWith(painted) : target !== painted)) {
-      continue;
+    } else {
+      /*
+       * רווחים אינם חלק מההשוואה. נמדד ב-superdoc 2.33: רווח שבו פסקה גולשת
+       * לשורה הבאה מצויר ברוחב אפס, ו-`measurePageTextRuns` משמיט מלבן ברוחב
+       * אפס — ולכן פסקה גולשת לא קיבלה ¶. הזהות כאן ממילא נקבעת לפי ה-nodeId;
+       * הטקסט הוא רק בקרה שהציור אינו ישן.
+       */
+      const want = withoutSpaces(target);
+      const have = withoutSpaces(painted);
+      if (!have || (end.continuesFromPrevious ? !want.endsWith(have) : want !== have)) continue;
     }
     const last = end.runs[end.runs.length - 1];
     const anchor = last ? anchorFromRun(last, false) : null;
