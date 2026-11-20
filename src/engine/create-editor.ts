@@ -19,6 +19,7 @@ import { installClickFocus } from './click-focus';
 import { installFormatPainter } from './format-painter';
 import { localizeEngineChrome } from './hf-chrome';
 import { installJustifyLastLine } from './justify-last-line';
+import { installRunBidiEdges } from './run-bidi-edges';
 import { installPointerSnap } from './pointer-snap';
 import { installWordSelection } from './word-selection';
 import { createOtzariaLinkActivation } from './otzaria-link-activation';
@@ -297,6 +298,8 @@ export function createEditor(options: CreateEditorOptions): Promise<EditorSessio
         session.onDispose(installClickFocus(container, ready).dispose);
         const justificationDocument = ready.activeEditor?.doc;
         if (justificationDocument) session.onDispose(installJustifyLastLine(container, justificationDocument).dispose);
+        // רווח בקצה ריצה לטינית בשורה עברית מצויר בצד הלא נכון — ראו run-bidi-edges.ts.
+        session.onDispose(installRunBidiEdges(container).dispose);
         // מברשת עיצוב: המנוע מחיל רק כשמישהו קורא ל-notifyPointerUp/notifyKeyUp
         // של ui.formatPainter, וזה בדיוק מה ש-SuperToolbar עושה — אבל הוא לא קם
         // כש-ui: false. ראו format-painter.ts.

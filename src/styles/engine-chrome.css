@@ -119,3 +119,14 @@
    `:has()` בכלל. שער ההיגיינה (tests/unit/css-hygiene.test.ts) חוסם `:has()`
    חדש בגיליונות, ו-scripts/qa/typing-style-recalc-qa.mjs סופר את החישובים
    המלאים בזמן הקלדה בדפדפן אמיתי, כדי שהתופעה לא תחזור בשקט. */
+
+/* רווח בקצה של ריצה לטינית בשורה עברית (superdoc 2.33) — ראו engine/run-bidi-edges.ts.
+   התכונה נכתבת רק על ריצה שכל התווים החזקים בה הפוכים לכיוון השורה, ולכן
+   הסדר הפנימי שלה אינו משתנה; זז רק הצד שבו הניטרלי שבקצה מצויר. */
+.superdoc-text-run[data-owe-bidi-edge='ltr'] {
+  direction: ltr;
+}
+
+.superdoc-text-run[data-owe-bidi-edge='rtl'] {
+  direction: rtl;
+}

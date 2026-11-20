@@ -274,6 +274,11 @@ export function installRtlLineEnd({ host, superdoc }: RtlLineEndOptions): RtlLin
     const anchor = selection?.start;
     if (!head || head.kind !== 'text' || typeof head.blockId !== 'string') return;
     if (typeof head.offset !== 'number') return;
+    /* superdoc 2.33: התצלום מחזיר גם בחירה פתוחה — ומסודרת, בלי כיוון (נמדד:
+       Shift+Home מ-10 נותן start=0 end=10, והראש הוא 0). עד 2.30 הוא החזיר
+       `selectionTarget: null` לכל בחירה פתוחה, וכל הקוד כאן בנוי על כך ש-`end`
+       הוא הראש. בחירה פתוחה שאיננו מחזיקים נשארת לכן למנוע, כמו קודם. */
+    if (anchor && (anchor.kind !== 'text' || anchor.blockId !== head.blockId || anchor.offset !== head.offset)) return;
 
     const fragment = readFragment(host, head.blockId, head.offset);
     if (!fragment) return;

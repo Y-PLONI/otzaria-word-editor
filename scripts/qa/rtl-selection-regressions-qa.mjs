@@ -127,9 +127,26 @@ try {
     await expectRange(`${arrow} קורס לצד החזותי בתוך ספרות`, expected, expected);
   }
 
-  const a = await at(digits, 5);
-  await key('ArrowRight');
-  const b = await caret();
+  // נקודות הגרירה נלקחות מתיבת התו `2` (היסטים 5..6), ולא מהסמן המצויר: ב-superdoc 2.33
+  // הסמן בתוך אי ספרות מצויר בצד הלא נכון של ההיסט, והגרירה ממנו נחתה בפסקה אחרת.
+  await at(digits, 5);
+  const two = await app.js(`(() => {
+    for (const run of document.querySelectorAll('.superdoc-text-run')) {
+      const t = run.firstChild;
+      if (!t || t.nodeType !== 3) continue;
+      const i = t.data.indexOf('12345');
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(t, i + 1);
+      r.setEnd(t, i + 2);
+      const b = r.getBoundingClientRect();
+      return { left: b.left, right: b.right, y: (b.top + b.bottom) / 2 };
+    }
+    return null;
+  })()`);
+  if (!two) throw new Error('התו 2 של 12345 לא נמצא בציור');
+  const a = { x: two.left + 1, y: two.y };
+  const b = { x: two.right - 1, y: two.y };
   for (const [from, to, arrow, expected] of [
     [a, b, 'ArrowLeft', 5], [b, a, 'ArrowRight', 6],
   ]) {
