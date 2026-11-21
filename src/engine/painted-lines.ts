@@ -304,6 +304,12 @@ const GRAPHEMES: GraphemeSegmenter = new (
 export function readLineChars(line: Element): PaintedChar[] | null {
   const chars: PaintedChar[] = [];
   const range = document.createRange();
+  const lineEnd = attr(line, 'data-pm-end');
+  const lineRtl = (): boolean => {
+    const dir = line.getAttribute('dir');
+    if (dir) return dir === 'rtl';
+    return getComputedStyle(line).direction === 'rtl';
+  };
 
   for (const el of Array.from(line.querySelectorAll(PM_CARRIER_SELECTOR))) {
     const pmStart = attr(el, 'data-pm-start');
@@ -322,7 +328,12 @@ export function readLineChars(line: Element): PaintedChar[] | null {
     }
 
     const data = (text as Text).data;
-    if (data.length !== pmEnd - pmStart) return null;
+    /* superdoc 2.34: הרווח שבנקודת השבירה נשמט מהטקסט המצויר אבל נשאר בטווח
+       (נמדד: פסקה עברית גולשת, ריצה 1..95 עם 93 תווים, והשורה הבאה מתחילה
+       ב-95). בלי זה כל שורה שאינה האחרונה בפסקה נפסלה, והחצים נמסרו למנוע.
+       מתקבל רק כשחסרה יחידה אחת, בריצה שמסיימת את השורה. */
+    const wrapSpace = data.length > 0 && data.length === pmEnd - pmStart - 1 && pmEnd === lineEnd;
+    if (data.length !== pmEnd - pmStart && !wrapSpace) return null;
     for (const { index, segment } of GRAPHEMES.segment(data)) {
       range.setStart(text, index);
       range.setEnd(text, index + segment.length);
@@ -334,6 +345,12 @@ export function readLineChars(line: Element): PaintedChar[] | null {
         ch: segment,
         ...(segment.length > 1 ? { units: segment.length } : {}),
       });
+    }
+    if (wrapSpace) {
+      // הרווח יושב בקצה החזותי של השורה, ברוחב אפס: אחרי האות האחרונה בכיוון השורה.
+      const prev = chars[chars.length - 1]!;
+      const x = lineRtl() ? prev.left : prev.right;
+      chars.push({ pm: pmEnd - 1, left: x, right: x, ch: ' ' });
     }
   }
 
