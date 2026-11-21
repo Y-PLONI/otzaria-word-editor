@@ -30,6 +30,7 @@
  */
 import type { SuperDoc } from 'superdoc';
 import type { MaybePromise } from './document-api';
+import { metricsPageCount, type PageMetricsLike } from './page-count';
 
 /**
  * השקטת ספירת המילים. ארוכה מזו של החיפוש (250) בכוונה: `doc.info` סורק את
@@ -67,6 +68,7 @@ export interface DocInfoHost {
     doc?: {
       info?: (input: Record<string, never>) => MaybePromise<DocInfoLike | null | undefined>;
     } | null;
+    pageMetrics?: PageMetricsLike | null;
   } | null;
 }
 
@@ -84,9 +86,21 @@ export type DocInfoTarget = SuperDoc | DocInfoHost | null | undefined;
 export function readDocumentInfo(
   host: DocInfoTarget,
 ): MaybePromise<DocInfoLike | null | undefined> {
-  const info = (host as DocInfoHost | null | undefined)?.activeEditor?.doc?.info;
+  const editor = (host as DocInfoHost | null | undefined)?.activeEditor;
+  const info = editor?.doc?.info;
   if (typeof info !== 'function') return null;
-  return info({});
+  const result = info({});
+  // מ-2.30 `counts.pages` אינו קיים ו-`onPaginationUpdate` אינו נורה (page-count.ts).
+  // הדיווח של `installPageCount` נורה ב-onReady, לפני שהמודד קיים — ולכן המודד
+  // קורא את מספר העמודים מאותו מקור גם בעצמו.
+  const withPages = (value: DocInfoLike | null | undefined): DocInfoLike | null | undefined => {
+    if (!value || value.counts?.pages !== undefined) return value;
+    const pages = metricsPageCount(editor?.pageMetrics);
+    return pages === null ? value : { ...value, counts: { ...value.counts, pages } };
+  };
+  return result && typeof (result as Promise<unknown>).then === 'function'
+    ? (result as Promise<DocInfoLike | null | undefined>).then(withPages)
+    : withPages(result as DocInfoLike | null | undefined);
 }
 
 /** מה שנדרש מה-controller: `selection.getAnchorRect` בלבד. */

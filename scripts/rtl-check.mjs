@@ -124,7 +124,17 @@ const PROBE = `(function () {
     },
     rendered: fragments.map(function (el) {
       var style = getComputedStyle(el);
-      return { dir: el.getAttribute('dir'), direction: style.direction, textAlign: style.textAlign };
+      // מ-2.30 הכיוון יושב על השורה (\`ts-line\` עם \`dir\`), וה-fragment נשאר ltr
+      // (נמדד ב-2.34: השורה rtl, הסמן בקצה הימני של העמוד). השורה הראשונה היא הקובעת;
+      // fragment בלי שורה נמדד כמו קודם.
+      var line = el.querySelector('.superdoc-line');
+      var ls = line ? getComputedStyle(line) : null;
+      return {
+        dir: el.getAttribute('dir'),
+        direction: ls ? ls.direction : style.direction,
+        textAlign: ls ? ls.textAlign : style.textAlign,
+        justifyContent: ls ? ls.justifyContent : null
+      };
     }),
     log: window.__rtlCheckLog || []
   };
@@ -180,7 +190,9 @@ for (const [index, fragment] of rendered.entries()) {
     errors.push(`פסקה ${index + 1} מרונדרת ב-direction=${fragment.direction}, ולא rtl`);
   }
   // `start` ב-RTL מתפרש כימין, ולכן שני הערכים תקינים; `left` אינו.
-  if (fragment.textAlign !== 'right' && fragment.textAlign !== 'start') {
+  // בשורת flex (2.30+) היישור הוא \`justify-content\`: \`flow-start\`/\`start\` הוא ימין ב-RTL.
+  const lineStart = ['flow-start', 'start', 'flex-start', 'normal'].includes(fragment.justifyContent ?? '');
+  if (!lineStart && fragment.textAlign !== 'right' && fragment.textAlign !== 'start') {
     errors.push(`פסקה ${index + 1} מיושרת ל-${fragment.textAlign}, ולא לימין`);
   }
 }

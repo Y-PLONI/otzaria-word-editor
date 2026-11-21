@@ -20,6 +20,7 @@ import { installFormatPainter } from './format-painter';
 import { localizeEngineChrome } from './hf-chrome';
 import { installJustifyLastLine } from './justify-last-line';
 import { installRunBidiEdges } from './run-bidi-edges';
+import { installPageCount } from './page-count';
 import { installPointerSnap } from './pointer-snap';
 import { installWordSelection } from './word-selection';
 import { createOtzariaLinkActivation } from './otzaria-link-activation';
@@ -300,6 +301,8 @@ export function createEditor(options: CreateEditorOptions): Promise<EditorSessio
         if (justificationDocument) session.onDispose(installJustifyLastLine(container, justificationDocument).dispose);
         // רווח בקצה ריצה לטינית בשורה עברית מצויר בצד הלא נכון — ראו run-bidi-edges.ts.
         session.onDispose(installRunBidiEdges(container).dispose);
+        // מספר העמודים לשורת המצב: מ-2.30 `onPaginationUpdate` אינו נורה — ראו page-count.ts.
+        if (onPaginationUpdate) session.onDispose(installPageCount(ready.activeEditor, onPaginationUpdate).dispose);
         // מברשת עיצוב: המנוע מחיל רק כשמישהו קורא ל-notifyPointerUp/notifyKeyUp
         // של ui.formatPainter, וזה בדיוק מה ש-SuperToolbar עושה — אבל הוא לא קם
         // כש-ui: false. ראו format-painter.ts.
