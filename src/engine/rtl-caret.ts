@@ -869,7 +869,8 @@ export function installRtlVisualArrows({ host, superdoc }: RtlCaretOptions): Rtl
   /* על ה-`window` מאותה סיבה בדיוק כמו ב-`rtl-vertical-caret.ts`: כדי לא להיות
      תלויים בסדר ההתקנה, ומפני שגם מקש בדיאלוג ולחיצה ברצועה מזיזים בחירה. */
   const onAnyKeyDown = (event: KeyboardEvent): void => {
-    if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) lastCaret = null;
+    // `code` ולא `key`: בפריסה עברית Ctrl+A מגיע עם key=„ש”.
+    if ((event.ctrlKey || event.metaKey) && event.code === 'KeyA') lastCaret = null;
     else if (event.key === 'Shift' || event.shiftKey) rememberCaret();
     if (!isHorizontalArrow(event) && !MODIFIER_KEYS.has(event.key)) forget();
   };

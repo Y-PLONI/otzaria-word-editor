@@ -69,7 +69,9 @@ describe('המחלקות שהגלון מכוון אליהן', () => {
 
   it('`superdoc-layout` הוא מיכל העמודים', () => {
     expect(ENGINE_LAYOUT_CLASS).toBe('superdoc-layout');
-    expect(engineHasNear(`'${ENGINE_LAYOUT_CLASS}'`, "'container'", 200)).toBe(true);
+    // 2.34: העוגן `'container'` זז בטבלת המחרוזות של המיזעור. מה שנשאר קבוע הוא
+    // הקוד שמחפש את העמודים: ילדי `superdoc-layout` שהם `superdoc-page` (נמדד ב-bundle).
+    expect(engineHasNear(`'${ENGINE_LAYOUT_CLASS}'`, `'${ENGINE_PAGE_CLASS}'`, 200)).toBe(true);
   });
 });
 

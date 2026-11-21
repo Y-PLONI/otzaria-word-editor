@@ -32,6 +32,8 @@
  * רוחב הבלוק ומיקומו נשארים של המנוע; משתנה רק הצד שבו הרווח מצויר בתוכו.
  */
 
+import { carrierPmStart } from './painted-lines';
+
 export const BIDI_EDGE_ATTR = 'data-owe-bidi-edge';
 
 const LINE_SELECTOR = '.superdoc-line';
@@ -115,8 +117,9 @@ export function runEdgeDirections(texts: readonly string[], lineRtl: boolean): (
   });
 }
 
+// הקריאה של עיגוני השורה מרוכזת ב-painted-lines.ts (engine-boundaries.test.ts).
 const pmStartOf = (el: Element): number => {
-  const value = Number(el.getAttribute('data-pm-start'));
+  const value = carrierPmStart(el);
   return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY;
 };
 

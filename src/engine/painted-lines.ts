@@ -219,6 +219,9 @@ export const attr = (el: Element, name: string): number => {
   return Number.NaN;
 };
 
+/** תחילת הטווח של נושא היסט (ריצה מצוירת), או `NaN`. למודולים שאסור להם לגעת בעיגונים ישירות. */
+export const carrierPmStart = (el: Element): number => attr(el, 'data-pm-start');
+
 /**
  * superdoc 2.30: הצייר החדש (`ts-line`, `ts-para`) כבר אינו כותב את הטווח על
  * השורה ועל ה-fragment, אלא רק על נושאי ההיסט שבתוכם (נמדד: `ts-line` נושא

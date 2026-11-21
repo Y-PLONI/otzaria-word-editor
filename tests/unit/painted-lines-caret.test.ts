@@ -56,7 +56,7 @@ describe('readLineChars — הרווח שבנקודת השבירה', () => {
   it('superdoc 2.34: רווח שנשמט מהטקסט אבל נשאר בטווח — ברוחב אפס בקצה השמאלי', () => {
     const chars = readLineChars(rtlLine('אבג', 1, 5));
     expect(chars?.map((c) => c.pm)).toEqual([1, 2, 3, 4]);
-    expect(chars?.at(-1)).toMatchObject({ pm: 4, left: 470, right: 470 });
+    expect(chars![chars!.length - 1]).toMatchObject({ pm: 4, left: 470, right: 470 });
   });
 
   it('שתי יחידות חסרות — עדיין פסול', () => {

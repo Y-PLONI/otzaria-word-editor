@@ -2181,6 +2181,8 @@ async function guardHeavyAction<T>(action: () => Promise<T>): Promise<T> {
 
 provide(HEAVY_ACTION_GUARD, guardHeavyAction);
 
+/** Named style edits are template transactions on the originating instance, never a reopen. */
+const styleEditsInFlight = new Set<DocumentSession>();
 /**
  * מפתח השוואה לבחירה: המיקום בלבד. `captureState` הוא גיבוב של מצב המסמך, ונמדד
  * ב-superdoc 2.33 שהוא משתנה אחרי כל כתיבה (כאן — יצירת הסגנון) גם כשהבחירה
@@ -2190,8 +2192,6 @@ function selectionKey(target: unknown): string {
   return JSON.stringify(target, (key, value) => (key === 'captureState' ? undefined : value));
 }
 
-/** Named style edits are template transactions on the originating instance, never a reopen. */
-const styleEditsInFlight = new Set<DocumentSession>();
 async function applyStyleEdit(
   edit: StyleEdit,
   options: { applyToSelection?: boolean } = {},

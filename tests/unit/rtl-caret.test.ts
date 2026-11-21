@@ -1126,7 +1126,7 @@ describe('installRtlVisualArrows', () => {
     // נמדד: התצלום מחזיר טווח מסודר בלי כיוון, והחצים של המנוע לוגיים.
     const state = setup();
     const handle = installRtlVisualArrows(state);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ש', code: 'KeyA', ctrlKey: true }));
     openRange(state, 0, 9);
     expect(press(state.line, 'ArrowRight', { shiftKey: true }).defaultPrevented).toBe(true);
     // כמו Shift+→ מסמן מכווץ ב-9: הראש נע ל-6, והעוגן נשאר 0.
