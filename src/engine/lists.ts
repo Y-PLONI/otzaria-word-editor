@@ -435,10 +435,37 @@ export async function restartListAt(host: ListsTarget, startAt: number): Promise
   const item = await resolveAddress(host);
   if (!item) return notInList(failedAction);
 
-  const restartAt = docOf(host)?.lists?.restartAt;
+  const lists = docOf(host)?.lists;
+  const restartAt = lists?.restartAt;
   if (typeof restartAt !== 'function') return unsupported(failedAction);
 
-  return call(failedAction, () => restartAt({ target: item, startAt }));
+  // עותק: מה שחוזר הוא תצלום, ולא מובטח שלא ישתנה תחתינו.
+  const before = (await readLevels(lists, item))?.map((l) => ({ ...l })) ?? null;
+  const restarted = await call(failedAction, () => restartAt({ target: item, startAt }));
+  if (!restarted.ok) return restarted;
+
+  /*
+   * superdoc 2.30+: כשההגדרה משותפת, `applyStyle` כותב את הסגנון כ-`lvlOverride`
+   * ב-`w:num` ולא משבט `abstractNum`. ‏`restartAt` יוצר `w:num` חדש בלי הדריסות,
+   * ולכן פריט בתבליטים או במספור עברי חזר אחריו ל-decimal (נמדד על דף נקי, 2.33
+   * ו-2.34). מחילים שוב את הסגנון שהיה; `startOverride` נשמר (נמדד: „ה.” נשאר).
+   */
+  const applyStyle = lists?.applyStyle;
+  const after = before && typeof applyStyle === 'function' ? await readLevels(lists, item) : null;
+  const lost = before && after ? before.filter((was) => {
+    const now = after.find((l) => l?.level === was?.level);
+    return now !== undefined && (now.numFmt !== was.numFmt || now.lvlText !== was.lvlText);
+  }) : [];
+  if (lost.length === 0 || typeof applyStyle !== 'function') return restarted;
+
+  const levels = lost.map((l) => ({
+    level: l.level,
+    numFmt: l.numFmt,
+    lvlText: l.lvlText,
+    // `''` הוא הריקון שהחוזה מקבל; גופן שלא היה נמחק מהדריסה.
+    markerFont: l.markerFont ?? '',
+  }));
+  return call(failedAction, () => applyStyle({ target: item, style: { version: 1, levels } }));
 }
 
 /**

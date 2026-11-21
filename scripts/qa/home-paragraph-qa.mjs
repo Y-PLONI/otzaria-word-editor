@@ -250,10 +250,14 @@ function makeCtx(app) {
     if (status?.__timedOut || messages?.__timedOut || log?.__timedOut) {
       return { ok: false, detail: 'הדף הפסיק להגיב (timeout על status/messages/log) — ככל הנראה הידרדרות המנוע אחרי הרבה ייצואים באותו דף', status: null, unresponsive: true };
     }
+    // המאחז של QA (host-stub.js) אינו מממש `fs.writeFile`, ולכן כל שמירת טיוטה
+    // אוטומטית כותבת אזהרה. היא נופלת בצעד שבמקרה רץ באותו רגע (ב-2.34 בשני
+    // צעדים קבועים), ואינה קשורה לפעולה שנבדקת. כל אזהרה אחרת עדיין מפילה.
+    const relevant = log.filter((line) => !/כתיבת session-draft-[^ ]+ למרחב הפרטי נכשלה/.test(String(line)));
     const errors = [
       status?.error ? `status: ${status.text}` : null,
       messages.length ? `messages: ${JSON.stringify(messages)}` : null,
-      log.length ? `log: ${JSON.stringify(log)}` : null,
+      relevant.length ? `log: ${JSON.stringify(relevant)}` : null,
     ].filter(Boolean);
     return { ok: errors.length === 0, detail: errors.join(' | '), status };
   }
