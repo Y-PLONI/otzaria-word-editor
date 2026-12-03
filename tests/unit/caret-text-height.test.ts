@@ -1,8 +1,6 @@
 /**
  * superdoc 2.30+: בריווח כפול הסמן בגובה השורה כולה. החישוב מקצר אותו לגובה
- * הטקסט שבשורה, והכלל ממוקד בערכי ה-style של הסמן. המספרים הם מה שנמדד על
- * 2.37 (scripts/qa/_probe-empty-caret.mjs): שורה 36.8px, סמן 37px, טקסט 17px
- * שמתחיל 9px מתחת לראש השורה.
+ * הטקסט שבשורה, והכלל ממוקד בערכי ה-style של הסמן. המספרים סינתטיים.
  */
 import { describe, expect, it } from 'vitest';
 import { caretTrim, caretTrimRule } from '../../src/engine/caret-text-height';
