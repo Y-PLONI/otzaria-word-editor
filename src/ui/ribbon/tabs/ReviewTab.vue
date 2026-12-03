@@ -101,16 +101,16 @@
         label="קבל שינוי"
         variant="large"
         tooltip="קבלת השינוי הנוכחי"
-        :disabled="!acceptCmd.enabled.value"
-        @click="acceptCmd.run()"
+        :disabled="!acceptCmd.enabled.value && !changeAtCaret"
+        @click="runTrackDecision('accept')"
       />
       <RibbonButton
         icon="reject"
         label="דחה שינוי"
         variant="large"
         tooltip="דחיית השינוי הנוכחי"
-        :disabled="!rejectCmd.enabled.value"
-        @click="rejectCmd.run()"
+        :disabled="!rejectCmd.enabled.value && !changeAtCaret"
+        @click="runTrackDecision('reject')"
       />
       <RibbonStack>
         <RibbonButton
@@ -185,8 +185,15 @@ import {
 } from '../../../engine/protection';
 import { ACTIVE_SUPERDOC } from '../../../engine/document-api';
 import {
+  decideTrackedChange,
+  trackedChangeAtCaret,
+  type TrackDecision,
+  type TrackedChangesDoc,
+} from '../../../engine/tracked-change-at-caret';
+import {
   COMMAND_ADAPTER,
   COMMAND_REPORTER,
+  READOUT_SELECTION,
   SPELLCHECK,
   AUTOCORRECT,
   type AutoCorrectControl,
@@ -271,6 +278,53 @@ const fallbackReporter: CommandReporter = (outcome, id) => {
   if (!outcome.ok) console.warn(`[otzaria-word] ${id}: ${outcome.message}`);
 };
 const report = inject(COMMAND_REPORTER, fallbackReporter);
+
+/* ------------------------------------------------------------------ */
+/* קבל/דחה שינוי — כשהמנוע אינו מזהה את השינוי שבסמן                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * superdoc 2.37: סמן בסוף הוספה שהוקלדה הרגע נחשב „אין שינוי בבחירה”
+ * (`selection-required`), ו„קבל/דחה שינוי” נשארו כבויים. ראו
+ * engine/tracked-change-at-caret.ts. כשהפקודה של המנוע זמינה היא שרצה;
+ * המסלול הזה פועל רק כשהיא כבויה ויש שינוי שהסמן נוגע בו.
+ */
+const readout = inject(READOUT_SELECTION, shallowRef({ empty: true, settled: false }));
+const changeAtCaret = ref<string | null>(null);
+let changeLookup = 0;
+
+function activeDoc(): TrackedChangesDoc | null {
+  return (superdoc.value?.activeEditor?.doc as TrackedChangesDoc | undefined) ?? null;
+}
+
+/** רק כשהמנוע אומר „אין שינוי בבחירה” — לא כשהמסמך נעול, בקריאה בלבד או עוד לא מוכן. */
+const engineMissedChange = computed(() => acceptCmd.state.value.reason === 'selection-required');
+
+watch(
+  [readout, engineMissedChange, superdoc],
+  async () => {
+    const mine = ++changeLookup;
+    if (!engineMissedChange.value || !readout.value.empty) {
+      changeAtCaret.value = null;
+      return;
+    }
+    const id = await trackedChangeAtCaret(activeDoc());
+    if (mine === changeLookup) changeAtCaret.value = id;
+  },
+  { immediate: true },
+);
+
+async function runTrackDecision(decision: TrackDecision): Promise<void> {
+  const cmd = decision === 'accept' ? acceptCmd : rejectCmd;
+  const commandId = decision === 'accept' ? 'acceptChange' : 'rejectChange';
+  if (cmd.enabled.value || !changeAtCaret.value || !engineMissedChange.value) {
+    await cmd.run();
+    return;
+  }
+  const failure = await decideTrackedChange(activeDoc(), changeAtCaret.value, decision);
+  changeAtCaret.value = null;
+  report(failure === null ? { ok: true } : { ok: false, message: failure }, commandId);
+}
 
 /** מצב מקומי; המנוע הוא מקור האמת בכל קריאת get. */
 const protectionEnforced = ref(false);

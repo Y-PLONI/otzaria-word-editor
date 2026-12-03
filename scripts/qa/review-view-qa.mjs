@@ -90,6 +90,17 @@ async function caretLine(app, index) {
  * לשער הקריאות הכבדות (6.5s) ונדרש טלאי בנייה; מ-2.30 המנוע מפריד ביניהם בעצמו.
  * זה זמן המתנה נוסף אחרי צילום ה-DOCX, ולא זמן מקצה לקצה מההקלדה.
  */
+/** מה שהמשתמש רואה: הכפתור ברצועה, ולא מצב פקודת המנוע (ראו ReviewTab.vue — עקיפת 2.37). */
+async function untilButtonEnabled(app, label, limitMs = 3_000) {
+  const start = Date.now();
+  let st = await app.state(label);
+  while (st.disabled && Date.now() - start < limitMs) {
+    await app.sleep(250);
+    st = await app.state(label);
+  }
+  return { st, ms: Date.now() - start };
+}
+
 async function untilEnabled(app, id, limitMs = 3_000) {
   const start = Date.now();
   let state = await app.cmd(id);
@@ -321,13 +332,16 @@ async function sectionTrackChanges() {
       // בלי אף אינטראקציה נוספת) — לא בעיית מוקד/headless (docs/engine-gaps.md
       // מדבר על activeEditor.view, לא רלוונטי כאן).
       if (cmdSt.reason === 'selection-required') {
-        const waited = await untilEnabled(app, 'acceptChange');
-        cmdSt = waited.state;
+        const waited = await untilButtonEnabled(app, 'קבל שינוי');
+        cmdSt = await app.cmd('acceptChange');
         waitedMs = waited.ms;
         log(`מצב הפקודה אחרי ${waited.ms}ms:`, JSON.stringify(cmdSt));
       }
       const st = await app.state('קבל שינוי');
-      if (!cmdSt.enabled || st.disabled) {
+      // superdoc 2.37: הפקודה נשארת selection-required כשהסמן בסוף ההוספה, והרצועה
+      // מוצאת את השינוי בעצמה (src/engine/tracked-change-at-caret.ts). הקובע הוא
+      // הכפתור והתוצאה במסמך, לא מצב פקודת המנוע.
+      if (st.disabled) {
         report.fail('קבל שינוי', `הפקד נשאר מנוטרל גם אחרי המתנה: cmd=${JSON.stringify(cmdSt)} ui=${JSON.stringify(st)}`);
         return;
       }
@@ -376,13 +390,13 @@ async function sectionTrackChanges() {
       // אותה השהיה אסינכרונית שנמדדה ב„קבל שינוי" — הרשימה הפנימית
       // (activeChangeIds) נפתרת ב-worker כ-1.5-2.5s אחרי שהבחירה מתייצבת.
       if (cmdSt.reason === 'selection-required') {
-        const waited = await untilEnabled(app, 'rejectChange');
-        cmdSt = waited.state;
+        const waited = await untilButtonEnabled(app, 'דחה שינוי');
+        cmdSt = await app.cmd('rejectChange');
         waitedMs = waited.ms;
         log(`מצב הפקודה אחרי ${waited.ms}ms:`, JSON.stringify(cmdSt));
       }
       const st = await app.state('דחה שינוי');
-      if (!cmdSt.enabled || st.disabled) {
+      if (st.disabled) {
         report.fail('דחה שינוי', `נשאר מנוטרל גם אחרי המתנה: cmd=${JSON.stringify(cmdSt)} ui=${JSON.stringify(st)}`);
         return;
       }
