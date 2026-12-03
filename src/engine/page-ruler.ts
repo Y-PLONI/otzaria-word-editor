@@ -314,7 +314,12 @@ export function watchPageRect(options: PageRectWatchOptions): PageRectWatch {
 
   /** מדידה עכשיו, ועוד כמה אחריה — ראו SETTLE_DELAYS_MS. */
   function measure(): void {
+    if (disposed) return;
     schedule();
+    // A newer layout request supersedes the previous settling pass. Keep a
+    // bounded set of retries while typing instead of three timers per edit.
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
     for (const delay of SETTLE_DELAYS_MS) {
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -479,7 +484,10 @@ export function watchAllPageRects(options: AllPageRectsWatchOptions): PageRectWa
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   function measure(): void {
+    if (disposed) return;
     schedule();
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
     for (const delay of SETTLE_DELAYS_MS) {
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -703,7 +711,10 @@ export function watchAllPageContentRects(options: AllPageContentRectsWatchOption
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   function measure(): void {
+    if (disposed) return;
     schedule();
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
     for (const delay of SETTLE_DELAYS_MS) {
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -796,6 +807,29 @@ export function directionFromText(text: string): 'ltr' | 'rtl' | null {
 
 /** ריצות הטקסט הגולמיות של עמוד אחד, ביחס ל-`reference`. */
 export function measurePageTextRuns(pageEl: HTMLElement, reference: HTMLElement): readonly PageTextRun[] {
+  return measureTextRuns(pageEl, reference, {});
+}
+
+interface TextRunMeasurement {
+  referenceBox?: DOMRect;
+  range?: Range;
+}
+
+/**
+ * Share one origin read and one reusable Range across a synchronous measurement
+ * pass. The reader must not be retained between frames: scrolling, zoom and
+ * layout changes need a fresh origin on the next pass.
+ */
+export function createPageTextRunReader(reference: HTMLElement): (pageEl: HTMLElement) => readonly PageTextRun[] {
+  const measurement: TextRunMeasurement = {};
+  return (pageEl) => measureTextRuns(pageEl, reference, measurement);
+}
+
+function measureTextRuns(
+  pageEl: HTMLElement,
+  reference: HTMLElement,
+  measurement: TextRunMeasurement,
+): readonly PageTextRun[] {
   if (typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') return [];
 
   let walker: TreeWalker;
@@ -805,7 +839,7 @@ export function measurePageTextRuns(pageEl: HTMLElement, reference: HTMLElement)
     return [];
   }
 
-  const referenceBox = reference.getBoundingClientRect();
+  const referenceBox = measurement.referenceBox ??= reference.getBoundingClientRect();
   const out: PageTextRun[] = [];
 
   let node = walker.nextNode();
@@ -818,7 +852,7 @@ export function measurePageTextRuns(pageEl: HTMLElement, reference: HTMLElement)
 
     let range: Range;
     try {
-      range = document.createRange();
+      range = measurement.range ??= document.createRange();
       range.selectNodeContents(node);
     } catch {
       node = walker.nextNode();
@@ -885,8 +919,9 @@ export function measureAllPageTextRuns(
     .sort((a, b) => a.pageIndex - b.pageIndex);
 
   const out: PageTextRun[] = [];
+  const read = createPageTextRunReader(reference);
   for (const { el } of ordered) {
-    out.push(...measurePageTextRuns(el, reference));
+    out.push(...read(el));
   }
   return out;
 }
@@ -1005,7 +1040,10 @@ export function watchAllPageTextRuns(options: AllPageTextRunsWatchOptions): Page
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   function measure(): void {
+    if (disposed) return;
     schedule();
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
     for (const delay of SETTLE_DELAYS_MS) {
       const timer = setTimeout(() => {
         timers.delete(timer);

@@ -28,11 +28,31 @@ export function createRecentDocumentStore(options: RecentDocumentStoreOptions) {
   let loaded = false;
   let loading: Promise<void> | null = null;
   let pending: Change[] = [];
-  let writes: Promise<void> = Promise.resolve();
+  let writing = false;
+  let pendingSave: RecentDocument[] | null = null;
 
   function persist(): void {
-    const snapshot = current;
-    writes = writes.then(() => options.save(snapshot)).catch(options.onError);
+    // Every snapshot already includes all preceding changes. Keep only the
+    // latest one while storage is busy, rather than retaining and serializing
+    // an unbounded chain of obsolete full-history arrays.
+    pendingSave = current;
+    if (writing) return;
+    writing = true;
+    void (async () => {
+      try {
+        while (pendingSave) {
+          const snapshot = pendingSave;
+          pendingSave = null;
+          try {
+            await options.save(snapshot);
+          } catch (error) {
+            options.onError(error);
+          }
+        }
+      } finally {
+        writing = false;
+      }
+    })();
   }
 
   function load(): Promise<void> {
