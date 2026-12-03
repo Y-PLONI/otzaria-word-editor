@@ -722,6 +722,7 @@ import { installWordDeleteRefresh } from './engine/word-delete-refresh';
 import { installRtlVisualArrows } from './engine/rtl-caret';
 import { installRtlVerticalArrows } from './engine/rtl-vertical-caret';
 import { installCaretVisibility, type CaretVisibilityUi } from './engine/caret-visibility';
+import { installCaretTextHeight, type CaretTextHeightUi } from './engine/caret-text-height';
 import {
   deleteWorkspaceEntry,
   readWorkspaceBytes,
@@ -3172,6 +3173,10 @@ async function openDocumentInto(
     ui: editor.ui as CaretVisibilityUi,
   });
   editor.onDispose(() => sessionCaretVisibility.dispose());
+
+  /** סמן בגובה הטקסט בריווח שורות גדול (superdoc 2.30+) — ראו engine/caret-text-height.ts. */
+  const sessionCaretTextHeight = installCaretTextHeight(paintedHost(editor.ui), editor.ui as CaretTextHeightUi);
+  editor.onDispose(() => sessionCaretTextHeight.dispose());
 
   /**
    * „גבולות עמוד” של ה-session: אותה תבנית בדיוק כמו הסרגל, ומאותה סיבה —
