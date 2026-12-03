@@ -44,7 +44,9 @@ function readControllerChunk(): string {
   return readFileSync(join(CHUNKS_DIR, file), 'utf8');
 }
 
-const CHUNK = readControllerChunk();
+/** superdoc 2.37: הקטלוג והקבועים עברו ל-`command-results-*.es.js`, שה-controller מייבא. */
+const COMMAND_RESULTS = readdirSync(CHUNKS_DIR).find((name) => /^command-results-.*\.es\.js$/.test(name));
+const CHUNK = [readControllerChunk(), COMMAND_RESULTS ? readFileSync(join(CHUNKS_DIR, COMMAND_RESULTS), 'utf8') : ''].join('\n');
 
 const ALL_CHUNKS = readdirSync(CHUNKS_DIR)
   .filter((name) => name.endsWith('.es.js'))

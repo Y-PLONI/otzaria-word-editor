@@ -28,7 +28,18 @@ function readControllerChunk(): string {
   return readFileSync(join(CHUNKS_DIR, file), 'utf8');
 }
 
-export const CHUNK = readControllerChunk();
+/**
+ * superdoc 2.37: הקטלוג, קבועי הסיבות והנרמלים עברו ל-chunk שכן
+ * (`command-results-*.es.js`), וה-controller מייבא אותם משם. ה-closures
+ * ו-`buildInlineFormatInput` נשארו ב-controller. שני הקבצים מחוברים למקור אחד,
+ * כך שהחילוץ שלמטה מוצא כל שם בכל אחת מהגרסאות.
+ */
+function readCommandResultsChunk(): string {
+  const file = readdirSync(CHUNKS_DIR).find((name) => /^command-results-.*\.es\.js$/.test(name));
+  return file ? readFileSync(join(CHUNKS_DIR, file), 'utf8') : '';
+}
+
+export const CHUNK = `${readControllerChunk()}\n${readCommandResultsChunk()}`;
 
 /**
  * superdoc 2.30: פונקציות עזר שה-controller מייבא מ-chunks שכנים (`isObjectRecord`
@@ -63,6 +74,8 @@ const TOP_LEVEL_FUNCTIONS = [
   'readPageNumbersRecord',
   'normalizePageNumbersApplyPayload',
   'normalizePageNumbersRemovePayload',
+  // 2.37: פקודות הטבלה בקטלוג נבנות ב-`tableCommand(id, docRoute, action)`.
+  'tableCommand',
 ] as const;
 
 /** קבועי `new Set([...])` ברמת המודול שהפונקציות שנחלצו נשענות עליהם. */
@@ -174,7 +187,8 @@ export const engine: EngineValidators = new Function(
   [
     extractTopLevelBlock('SUPERDOC_UI_REASONS', '{'),
     extractTopLevelLine('UNSUPPORTED'),
-    extractTopLevelLine('TABLE_CONTEXT'),
+    // 2.37: `TABLE_CONTEXT` הוסר, והקטלוג כבר אינו מפנה אליו.
+    CHUNK.match(/^var TABLE_CONTEXT = [^\n]*/m)?.[0] ?? '',
     ...IMPORTED_HELPERS.map((name) => extractTopLevelFunction(name, ALL_CHUNKS)),
     ...TOP_LEVEL_SETS.map((name) => extractTopLevelSet(name)),
     ...TOP_LEVEL_FUNCTIONS.map((name) => extractTopLevelFunction(name)),

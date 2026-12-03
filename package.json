@@ -78,7 +78,7 @@
     "check:columns-selection": "node scripts/qa/columns-selection-qa.mjs"
   },
   "dependencies": {
-    "superdoc": "2.34.0",
+    "superdoc": "2.37.0",
     "superdoc-macros": "0.9.0",
     "vue": "^3.5.13"
   },
