@@ -51,7 +51,13 @@ import {
   buildSectionCache,
   matchAcrossBooks,
   matchBookTitle,
+  remainderAfterTyped,
+  matchKey,
   sliceWords,
+  textBetween,
+  textKey,
+  type BookCompletionMatch,
+  type MatchFocus,
   type SectionWordCache,
 } from './book-completion';
 import { isCaretFollowScroll } from './caret-visibility';
@@ -156,6 +162,8 @@ interface BookContext extends BookRef {
   key: string;
   cache: SectionWordCache | null;
   window: CompletionWindow | null;
+  /** המילה הראשונה של השורה שמוצגת בקורא — נקודת המיקוד כשאין עוגן. */
+  centerWord: number | null;
   loadedAt: number;
   lastAttemptAt: number;
   dirty: boolean;
@@ -206,6 +214,57 @@ function openBookRefs(state: ReaderState): BookRef[] {
 
 function bookKey(ref: BookRef): string {
   return `${ref.bookUid ?? ref.bookId}:${ref.index}`;
+}
+
+/** המילה הראשונה שמתחילה בשורה שהקורא מציג. */
+function centerWordOf(window: CompletionWindow): number | null {
+  const section = window.sections.find((candidate) => candidate.index === window.centerIndex);
+  if (!section) return null;
+  const { words, toOriginal } = window.cache;
+  let low = 0;
+  let high = words.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (toOriginal[words[mid].start] < section.start) low = mid + 1;
+    else high = mid;
+  }
+  return low < words.length ? low : null;
+}
+
+/**
+ * מה שמוצג באפור: ההמשך בלבד, בלי האותיות שכבר הוקלדו. `null` כשאין בו
+ * שום אות חדשה — הצעה שרק מנקדת את מה שהוקלד אינה חיזוי.
+ */
+function ghostFor(text: string, partialWord: string, rawBeforeText: string): string | null {
+  const rest = partialWord === '' ? text : remainderAfterTyped(text, partialWord);
+  if (rest === null || !/[\p{L}\p{N}]/u.test(rest)) return null;
+  // אחרי פיסוק צמוד („אמר:”) ההמשך צריך רווח משלו.
+  if (partialWord === '' && rawBeforeText !== '' && !/\s$/.test(rawBeforeText) && !/^\s/.test(rest)) {
+    return ` ${rest}`;
+  }
+  return rest;
+}
+
+/**
+ * על כמה מילות הקשר מותר למתוח את ההחלפה אחורה. רק מילים שתאמו בדיוק, ורק
+ * כשמה שהוקלד מהן ועד המילה החלקית זהה לספר פרט לניקוד — אחרת Tab היה
+ * משכתב מה שהמשתמש בחר לכתוב: „עוד” שתאם „עד” בכתיב סלחני, או נקודתיים
+ * שאינן בספר („משה:” → „משה”).
+ */
+function stretchableContext(
+  cache: SectionWordCache,
+  match: BookCompletionMatch,
+  snapshot: TypedSnapshot,
+): number {
+  const starts = snapshot.precedingWordStarts;
+  const base = snapshot.cursorOffset - snapshot.rawBeforeText.length;
+  const typedEnd = snapshot.replaceStart - base;
+  for (let used = Math.min(match.exactContextWords, starts.length); used > 0; used -= 1) {
+    const typed = snapshot.rawBeforeText.slice(starts[starts.length - used] - base, typedEnd);
+    const book = textBetween(cache, match.matchedWordIndex - used, match.matchedWordIndex);
+    if (textKey(typed) === textKey(book)) return used;
+  }
+  return 0;
 }
 
 const GHOST_CLASS = 'otzaria-book-completion-ghost';
@@ -285,14 +344,18 @@ async function readTypedSnapshot(doc: CompletionDoc): Promise<TypedSnapshot | nu
   const window: TextWindow = { text, base, atBlockStart: base === 0, atBlockEnd: windowEnd < to };
 
   const bounds = wordBoundsIn(window, seed.offset);
+  // סמן באמצע מילה קיימת: השלמה הייתה נכנסת לפני סופה („של|ום” → „שלום...ום”).
+  if (bounds && bounds.end > seed.offset) return null;
   const beforeText = text.slice(0, seed.offset - base);
-  const runs = [...beforeText.matchAll(WORD_RUN)];
-  const allWords = runs.map((run) => run[0]);
-  const allStarts = runs.map((run) => base + (run.index ?? 0));
+  // רצף של ניקוד בלבד אינו מילה; בלי הסינון ההיסטים זזו מול מילות ההקשר.
+  const runs = [...beforeText.matchAll(WORD_RUN)]
+    .filter((run) => matchKey(run[0]) !== '')
+    .filter((run) => !bounds || base + (run.index ?? 0) + run[0].length <= bounds.start);
 
-  const partialWord = bounds ? (allWords[allWords.length - 1] ?? '') : '';
-  const precedingWords = bounds ? allWords.slice(0, -1) : allWords;
-  const precedingWordStarts = bounds ? allStarts.slice(0, -1) : allStarts;
+  // המילה החלקית מגבולות המילה, ולא מהרצף: מרכאה פותחת אינה חלק ממנה.
+  const partialWord = bounds ? beforeText.slice(bounds.start - base) : '';
+  const precedingWords = runs.map((run) => run[0]);
+  const precedingWordStarts = runs.map((run) => base + (run.index ?? 0));
   const replaceStart = bounds ? bounds.start : seed.offset;
 
   return {
@@ -375,6 +438,12 @@ export function installBookCompletion(
   let disposed = false;
   let suggestion: Suggestion = { kind: 'idle' };
   let continuation: BookContinuation | null = null;
+  /**
+   * המקום בספר שממנו המשתמש מעתיק: אחרי ההשלמה האחרונה שנקלטה ב-Tab. לא
+   * בהצגה — ניחוש שרק הוצג היה מחזק את עצמו בהקשה הבאה. מכריע בין מופעים
+   * חוזרים של אותו הקשר: ההמשך הטבעי, לא המופע הראשון.
+   */
+  let anchor: { cache: SectionWordCache; word: number } | null = null;
   let pendingAcceptance: object | null = null;
   /** הספרים הפתוחים, הספר שנקרא אחרון ראשון. */
   let books: BookContext[] = [];
@@ -542,6 +611,7 @@ export function installBookCompletion(
     // מפרסמים רק חלון שלם מאותה גרסה. אירוע שהגיע בזמן RPC פוסל את הבנייה.
     book.window = window;
     book.cache = window.cache;
+    book.centerWord = centerWordOf(window);
     book.loadedAt = Date.now();
     book.dirty = false;
     // הקשה שכבר חיפשה לפני סיום הטעינה צריכה לראות גם מקור שנוסף ברקע.
@@ -597,7 +667,7 @@ export function installBookCompletion(
       const existing = books.find((book) => book.key === key);
       next.push(
         existing ?? {
-          ...ref, key, cache: null, window: null, loadedAt: 0,
+          ...ref, key, cache: null, window: null, centerWord: null, loadedAt: 0,
           lastAttemptAt: Number.NEGATIVE_INFINITY, dirty: true, revision: 0,
           loading: null, dropped: false,
         },
@@ -797,7 +867,19 @@ export function installBookCompletion(
       return;
     }
 
-    const titleMatch = currentBook
+    const focus: (MatchFocus | null)[] = books.map((book) => {
+      if (anchor && book.cache === anchor.cache) return { word: anchor.word, anchored: true };
+      return book.centerWord === null ? null : { word: book.centerWord, anchored: false };
+    });
+    const found = matchAcrossBooks(
+      books.map((book) => book.cache ?? EMPTY_CACHE),
+      snapshot,
+      { maxContextWords: CONTEXT_WORDS, wordsToShow: WORDS_TO_SHOW, focus },
+    );
+
+    // שם הספר אחרי התאמה עם הקשר: „ב” בתחילת פסקה, כשהספר הוא „בראשית”,
+    // הציע את שם הספר במקום את הטקסט שמעתיקים.
+    const titleMatch = currentBook && !(found && found.match.contextWordsUsed > 0)
       ? matchBookTitle(currentBook, currentRef, snapshot)
       : null;
     if (titleMatch) {
@@ -805,7 +887,7 @@ export function installBookCompletion(
         kind: 'suggesting',
         ghostText: titleMatch.completionText,
         insertText: titleMatch.completionText,
-        replaceStart: snapshot.replaceStart,
+        replaceStart: snapshot.cursorOffset,
         cursorOffset: snapshot.cursorOffset,
         blockId: snapshot.blockId,
         story: snapshot.story,
@@ -819,65 +901,69 @@ export function installBookCompletion(
       return;
     }
 
-    const found = matchAcrossBooks(
-      books.map((book) => book.cache ?? EMPTY_CACHE),
-      snapshot,
-      { maxContextWords: CONTEXT_WORDS, wordsToShow: WORDS_TO_SHOW },
-    );
     if (found) {
       const { match: bookMatch } = found;
       const cache = books[found.bookIndex].cache ?? EMPTY_CACHE;
+      const shown = bookMatch.nextWordIndex - bookMatch.matchedWordIndex;
       // לשורה אחת: חלון ההקשר מחבר שורות ב-`\n`, והצעה שחוצה שורה בספר
       // הייתה נכנסת למסמך עם שבר שורה בתוכה — `insert` עם `type: 'text'`
       // מכניס טקסט לפסקה. אותו נימוק בדיוק כמו בציטוט (otzaria-reader.ts).
-      const ghostText = normalizeSelectedText(bookMatch.text);
-      if (ghostText === '') {
-        clearSuggestion();
-        return;
-      }
-      // ההחלפה נמתחת אחורה גם על מילות ההקשר שתאמו: המשתמש הקליד אותן בלי
-      // ניקוד, וללא זה יצא משפט שרק סופו מנוקד — התסמין שנמדד ("כתבתי שתי
-      // מילים, ניקד רק את השנייה").
-      const used = Math.min(bookMatch.contextWordsUsed, snapshot.precedingWordStarts.length);
-      const withContext =
-        used > 0 ? sliceWords(cache, bookMatch.matchedWordIndex - used, used + WORDS_TO_SHOW) : null;
-      const insertText = withContext ? normalizeSelectedText(withContext.text) : ghostText;
-      const replaceStart =
-        withContext && insertText !== ''
-          ? snapshot.precedingWordStarts[snapshot.precedingWordStarts.length - used]
-          : snapshot.replaceStart;
-      const sourceFrom = bookMatch.matchedWordIndex - used;
-      const sourceTo = bookMatch.nextWordIndex;
-      const validSource = await validateSourceRange(cache, sourceFrom, sourceTo);
-      if (token !== evalToken || disposed) return;
-      if (!validSource) {
-        clearSuggestion();
-        if (retryAfterReload) scheduleEvaluate(false);
-        return;
-      }
-      const currentCaret = await caretStillAt(snapshot);
-      if (token !== evalToken || disposed) return;
-      if (!currentCaret) {
-        clearSuggestion();
-        return;
-      }
+      let fullText = normalizeSelectedText(bookMatch.text);
+      // ההחלפה מתחילה באות הראשונה של המילה החלקית; מרכאה פותחת מהספר הייתה
+      // נוספת על זו שהמשתמש כבר הקליד.
+      if (snapshot.partialWord !== '') fullText = fullText.replace(/^[^\p{L}\p{N}]+/u, '');
+      const ghostText = ghostFor(fullText, snapshot.partialWord, snapshot.rawBeforeText);
+      // בלי אות חדשה להציע — השם או הרשימות הסטטיות עדיין יכולים.
+      if (ghostText !== null) {
+        // ההחלפה נמתחת אחורה גם על מילות ההקשר שתאמו: המשתמש הקליד אותן בלי
+        // ניקוד, וללא זה יצא משפט שרק סופו מנוקד — התסמין שנמדד ("כתבתי שתי
+        // מילים, ניקד רק את השנייה").
+        const used = stretchableContext(cache, bookMatch, snapshot);
+        const withContext =
+          used > 0 ? sliceWords(cache, bookMatch.matchedWordIndex - used, used + shown) : null;
+        const contextText = withContext ? normalizeSelectedText(withContext.text) : '';
+        // פיסוק צמוד לפני הסמן: הרווח שב-ghost נכנס גם למסמך.
+        const insertText = contextText !== ''
+          ? contextText
+          : ghostText.startsWith(' ') && !fullText.startsWith(' ') ? ` ${fullText}` : fullText;
+        const replaceStart =
+          contextText !== ''
+            ? snapshot.precedingWordStarts[snapshot.precedingWordStarts.length - used]
+            : snapshot.replaceStart;
+        const sourceFrom = bookMatch.matchedWordIndex - used;
+        const sourceTo = bookMatch.nextWordIndex;
+        const validSource = await validateSourceRange(cache, sourceFrom, sourceTo);
+        if (token !== evalToken || disposed) return;
+        if (!validSource) {
+          clearSuggestion();
+          if (retryAfterReload) scheduleEvaluate(false);
+          return;
+        }
+        const currentCaret = await caretStillAt(snapshot);
+        if (token !== evalToken || disposed) return;
+        if (!currentCaret) {
+          clearSuggestion();
+          return;
+        }
 
-      suggestion = {
-        kind: 'suggesting',
-        ghostText,
-        insertText: insertText === '' ? ghostText : insertText,
-        replaceStart,
-        cursorOffset: snapshot.cursorOffset,
-        blockId: snapshot.blockId,
-        story: snapshot.story,
-        continueFrom: bookMatch.nextWordIndex,
-        source: cache,
-        sourceFrom,
-        sourceTo,
-        expectedBeforeText: snapshot.rawBeforeText,
-      };
-      showGhost(ghostText);
-      return;
+        suggestion = {
+          kind: 'suggesting',
+          ghostText,
+          insertText,
+          replaceStart,
+          cursorOffset: snapshot.cursorOffset,
+          blockId: snapshot.blockId,
+          story: snapshot.story,
+          // הצעה שקוצצה למשותף בין מופעים אינה מזהה מקור; Tab לא ימשיך ממנו.
+          continueFrom: bookMatch.confident ? bookMatch.nextWordIndex : null,
+          source: cache,
+          sourceFrom,
+          sourceTo,
+          expectedBeforeText: snapshot.rawBeforeText,
+        };
+        showGhost(ghostText);
+        return;
+      }
     }
 
     /*
@@ -893,12 +979,13 @@ export function installBookCompletion(
     if (token !== evalToken || disposed) return;
     if (staticSources) {
       const staticMatch = matchStaticCompletion(staticSources, snapshot);
-      const ghostText = staticMatch ? normalizeSelectedText(staticMatch.text) : '';
-      if (ghostText !== '') {
+      const staticText = staticMatch ? normalizeSelectedText(staticMatch.text) : '';
+      const ghostText = staticText === '' ? null : ghostFor(staticText, snapshot.partialWord, snapshot.rawBeforeText);
+      if (ghostText !== null) {
         suggestion = {
           kind: 'suggesting',
           ghostText,
-          insertText: ghostText,
+          insertText: ghostText.startsWith(' ') && !staticText.startsWith(' ') ? ` ${staticText}` : staticText,
           replaceStart: snapshot.replaceStart,
           cursorOffset: snapshot.cursorOffset,
           blockId: snapshot.blockId,
@@ -1025,6 +1112,7 @@ export function installBookCompletion(
       return;
     }
 
+    anchor = { cache: source, word: continueFrom };
     const next = sliceWords(source, continueFrom, WORDS_TO_SHOW);
     const activeContinuation: BookContinuation = {
       source,
@@ -1111,10 +1199,12 @@ export function installBookCompletion(
   const offRefChanged = on('reader.current_ref_changed', (detail) => {
     currentBook = detail.currentBook;
     currentRef = detail.currentRef;
+    anchor = null;
     invalidate();
     void refreshReaderState();
   });
   const offBookChanged = on('reader.current_book_changed', () => {
+    anchor = null;
     invalidate();
     void refreshReaderState();
   });

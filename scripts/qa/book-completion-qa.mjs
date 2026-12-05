@@ -20,9 +20,12 @@ const PORT = Number(process.env.QA_PORT ?? 9615);
 
 /** ה"ספר" שהמאחז מחזיר. שורה אחת, בלי ניקוד — הנרמול נבדק במקום אחר. */
 const LINE = 'בראשית ברא אלהים את השמים ואת הארץ והארץ היתה תהו ובהו וחשך על פני תהום';
-/** מה שמוקלד, ומה שאמור להיות מוצע: חמש המילים שאחרי „בראשית”. */
+/**
+ * מה שמוקלד, ומה שאמור להיות מוצע: חמש המילים שאחרי „בראשית” — בלי ה„ב”
+ * שכבר הוקלדה. ה-ghost צמוד לסמן, ו„ברא” מלא היה נראה „בברא”.
+ */
 const TYPED = 'בראשית ב';
-const FIRST_GHOST = 'ברא אלהים את השמים ואת';
+const FIRST_GHOST = 'רא אלהים את השמים ואת';
 
 const report = createReport('שער השלמה מהספר', { strict: true });
 const app = await openApp({ name: 'book-completion', port: PORT });
@@ -206,7 +209,7 @@ try {
 
   /** אותו פסוק, כפי שהקורא מציג אותו כשהניקוד גלוי. */
   const NIKUD_LINE = 'בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ וְהָאָרֶץ הָיְתָה תֹהוּ וָבֹהוּ';
-  const NIKUD_GHOST = 'בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת';
+  const NIKUD_GHOST = 'רָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת';
   const GENESIS = { currentBook: 'בראשית', currentBookId: 'b1', bookUid: null, currentRef: 'בראשית א', currentIndex: 0 };
 
   /*
@@ -269,7 +272,8 @@ try {
     // „וחש” מופיע רק בבראשית, ובלי שום מילת הקשר: זה בדיוק הקטע האקראי מספר
     // אחר שדווח. מותר רק מהספר שנקרא אחרון. הטענה על המשך **הספר** ולא על
     // „אין ghost”: הרשימות הסטטיות רצות אחרי הספר ומציעות לאותן אותיות משלהן.
-    const BACKGROUND_CONTINUATION = 'וחשך על פני תהום';
+    // ההמשך בלבד, כפי שהיה מוצג אחרי „וחש” — אחרת הבדיקה עוברת מעצמה.
+    const BACKGROUND_CONTINUATION = 'ך על פני תהום';
     await app.press('Enter', 'Enter', 13, 0);
     await app.type('וחש');
     await app.sleep(1_600);
@@ -287,7 +291,7 @@ try {
   await step('רצף Tab נשאר בספר הרקע גם כשמילות ההקשר משותפות', async () => {
     const primary = 'commonone commontwo commonthree commonfour primarytail primaryend';
     const background = 'distinct seed commonone commontwo commonthree commonfour backgroundtail backgroundend';
-    const first = 'seed commonone commontwo commonthree commonfour';
+    const first = 'eed commonone commontwo commonthree commonfour';
     const next = 'backgroundtail backgroundend';
     await setReader(
       {
@@ -316,7 +320,7 @@ try {
     const continued = (await ghostText()).trim();
     const afterFirst = await docText();
     log('רקע אחרי Tab ו-keyup:', JSON.stringify(continued));
-    if (continued !== next || afterFirst !== `distinct ${first}`) {
+    if (continued !== next || afterFirst !== `distinct s${first}`) {
       report.fail('keyup של Tab שומר את מקור ההמשך', `ghost: ${JSON.stringify(continued)}, מסמך: ${JSON.stringify(afterFirst)}`);
     } else {
       report.pass('keyup של Tab שומר את מקור ההמשך');
@@ -350,8 +354,8 @@ try {
     };
     const original = 'unique seed originalone originaltwo originalthree originalfour originalend';
     const replacement = 'unique seed replacementone replacementtwo replacementthree replacementfour replacementend';
-    const originalGhost = 'seed originalone originaltwo originalthree originalfour';
-    const replacementGhost = 'seed replacementone replacementtwo replacementthree replacementfour';
+    const originalGhost = 'eed originalone originaltwo originalthree originalfour';
+    const replacementGhost = 'eed replacementone replacementtwo replacementthree replacementfour';
     await setReader(state, { 'mutable-source': original });
     await clearDoc();
     await refreshReader();
@@ -380,7 +384,7 @@ try {
     await app.press('Tab', 'Tab', 9, 0);
     await app.sleep(1_000);
     const accepted = await docText();
-    if (accepted === `unique ${replacementGhost}`) report.pass('Tab נוסף מקבל את הטקסט העדכני בלבד');
+    if (accepted === `unique s${replacementGhost}`) report.pass('Tab נוסף מקבל את הטקסט העדכני בלבד');
     else report.fail('Tab נוסף מקבל את הטקסט העדכני בלבד', `המסמך אינו שווה להצעה העדכנית: ${JSON.stringify(accepted)}`);
   });
 

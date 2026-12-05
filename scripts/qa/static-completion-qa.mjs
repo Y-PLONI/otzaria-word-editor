@@ -34,7 +34,8 @@ const NEXT_ENTRY_WORD = 'שאין';
 
 /** מהרשימה השנייה, ועם פסיק — כדי שגם ה-fallback וגם הפיסוק ייבדקו. */
 const AUTHOR_PARTIAL = 'גב';
-const AUTHOR = 'גבאי, מאיר בן יחזקאל';
+/** „גבאי, מאיר בן יחזקאל”, בלי „גב” שכבר הוקלד. */
+const AUTHOR_GHOST = 'אי, מאיר בן יחזקאל';
 
 const report = createReport('שער השלמה מרשימות סטטיות', { strict: true });
 const app = await openApp({ name: 'static-completion', port: PORT });
@@ -108,8 +109,9 @@ try {
 
     const ghost = await ghostText();
     log('ghost:', JSON.stringify(ghost));
-    if (ghost.trim() === 'השתיה') report.pass('ה-ghost מציג את ההשלמה');
-    else report.fail('ה-ghost מציג את ההשלמה', `הוצג ${JSON.stringify(ghost)} במקום „השתיה”`);
+    // ההמשך בלבד: „הש” כבר הוקלד.
+    if (ghost.trim() === 'תיה') report.pass('ה-ghost מציג את ההשלמה');
+    else report.fail('ה-ghost מציג את ההשלמה', `הוצג ${JSON.stringify(ghost)} במקום „תיה”`);
 
     /*
      * ובלי `return` שלפניה: הטענה על החציה חייבת להיבדק גם — ובעיקר — כשמה
@@ -156,8 +158,8 @@ try {
 
     const ghost = await ghostText();
     log('ghost:', JSON.stringify(ghost));
-    if (ghost.trim() === AUTHOR) report.pass('ההשלמה מרשימת המחברים', 'כולל הפסיק');
-    else report.fail('ההשלמה מרשימת המחברים', `הוצג ${JSON.stringify(ghost)} במקום „${AUTHOR}”`);
+    if (ghost.trim() === AUTHOR_GHOST) report.pass('ההשלמה מרשימת המחברים', 'כולל הפסיק');
+    else report.fail('ההשלמה מרשימת המחברים', `הוצג ${JSON.stringify(ghost)} במקום „${AUTHOR_GHOST}”`);
   });
 
   await step('תגית ה-script אינה נשארת', async () => {
