@@ -46,7 +46,7 @@
  */
 import { parseOtzariaLink, type OtzariaLinkTarget } from './otzaria-link';
 import type { MaybePromise } from './document-api';
-import { blockIdOf, blockStart, carrierPmStart } from './painted-lines';
+import { paintedRunRange, type PaintedRunRange } from './painted-lines';
 
 export interface LinkClickDoc {
   selection?: {
@@ -111,34 +111,10 @@ function targetOfRid(raw: unknown, rid: string): string | null {
   return null;
 }
 
-interface PaintedLinkSpan {
-  blockId: string;
-  start: number;
-  end: number;
-}
-
-/** Read the clicked run before awaiting the engine. A live caret can already
- * belong to a different link by the time an asynchronous catalog read ends. */
-function paintedLinkSpan(container: HTMLElement, run: Element): PaintedLinkSpan | null {
-  let fragment: Element | null = run;
-  let blockId: string | null = null;
-  while (fragment && container.contains(fragment)) {
-    blockId = blockIdOf(fragment);
-    if (blockId) break;
-    fragment = fragment.parentElement;
-  }
-  if (!blockId) return null;
-  const start = carrierPmStart(run) - blockStart(container, blockId);
-  const length = run.textContent?.length ?? 0;
-  return Number.isInteger(start) && start >= 0 && length > 0
-    ? { blockId, start, end: start + length }
-    : null;
-}
-
 /** 2.37 exposes addresses and hrefs, but no rId or legacy stories envelope.
  * Require containment of the actual painted run: text alone cannot distinguish
  * two identical labels, and an endpoint caret can touch two adjacent links. */
-function targetsOfSpan(raw: unknown, span: PaintedLinkSpan): string[] {
+function targetsOfSpan(raw: unknown, span: PaintedRunRange): string[] {
   const items = (raw as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
   return items.flatMap((item: {
@@ -164,7 +140,7 @@ export function installOtzariaLinkClicks(
   let disposed = false;
   let generation = 0;
 
-  async function activate(rid: string, span: PaintedLinkSpan | null): Promise<void> {
+  async function activate(rid: string, span: PaintedRunRange | null): Promise<void> {
     const mine = generation;
     const doc = host?.activeEditor?.doc;
     const list = doc?.hyperlinks?.list;
@@ -263,7 +239,7 @@ export function installOtzariaLinkClicks(
     if (!el || el.tagName === 'A') return;
 
     const rid = el.getAttribute(RID_ATTRIBUTE);
-    if (rid) void activate(rid, paintedLinkSpan(container, el));
+    if (rid) void activate(rid, paintedRunRange(container, el));
   };
 
   container.addEventListener('mousedown', onMouseDown);

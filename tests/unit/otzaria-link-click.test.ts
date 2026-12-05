@@ -83,6 +83,41 @@ function modernPaint(container: HTMLElement, blockId: string, start: number, tex
 describe('2.37 hyperlink addresses', () => {
   beforeEach(() => { document.body.textContent = ''; });
 
+  it('resolves a later paragraph-local run when the first fragment is virtualized away', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const list = () => ({ items: [modernItem('b1', 79, 82, 'otzaria://open/book/79')] });
+    const navigate = vi.fn(() => ({ ok: true }));
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list } } } }, { navigate });
+    try {
+      const run = modernPaint(container, 'b1', 79);
+      const fragment = run.parentElement!;
+      fragment.classList.add('ts-para');
+      fragment.removeAttribute('data-pm-start');
+      fragment.setAttribute('data-continues-from-prev', 'true');
+      run.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(navigate).toHaveBeenCalledWith({ kind: 'book', id: 79, index: 0 });
+    } finally { handle.dispose(); }
+  });
+
+  it('retains absolute run origins for the older painter', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const list = () => ({ items: [modernItem('b1', 0, 3, 'otzaria://open/book/101')] });
+    const navigate = vi.fn(() => ({ ok: true }));
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list } } } }, { navigate });
+    try {
+      const run = modernPaint(container, 'b1', 0);
+      run.parentElement!.setAttribute('data-pm-start', '101');
+      run.setAttribute('data-pm-start', '101');
+      run.setAttribute('data-pm-end', '104');
+      run.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(navigate).toHaveBeenCalledWith({ kind: 'book', id: 101, index: 0 });
+    } finally { handle.dispose(); }
+  });
+
   it('uses the clicked span for identical adjacent labels, ignoring empty remnants and another caret position', async () => {
     const container = document.createElement('div');
     document.body.append(container);

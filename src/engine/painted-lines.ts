@@ -421,6 +421,30 @@ export function blockStart(host: HTMLElement, blockId: string): number {
   return first ? attr(first, 'data-pm-start') : Number.NaN;
 }
 
+export interface PaintedRunRange {
+  blockId: string;
+  start: number;
+  end: number;
+}
+
+/** Logical range of a painted run, captured before an asynchronous link read.
+ * The 2.30+ ts-para painter uses paragraph-local positions starting at 1. Its
+ * first fragment may have been virtualized away, so blockStart cannot supply
+ * an origin. Older painters retain their absolute paragraph origin. */
+export function paintedRunRange(host: HTMLElement, run: Element): PaintedRunRange | null {
+  const fragment = run.closest(FRAGMENT_SELECTOR);
+  if (!fragment || !host.contains(fragment)) return null;
+  const blockId = blockIdOf(fragment);
+  if (!blockId) return null;
+  const local = fragment.classList.contains('ts-para') && !fragment.hasAttribute('data-pm-start');
+  const pmStart = carrierPmStart(run);
+  const start = pmStart - (local ? 1 : blockStart(host, blockId));
+  const length = attr(run, 'data-pm-end') - pmStart;
+  return Number.isInteger(start) && start >= 0 && Number.isInteger(length) && length > 0
+    ? { blockId, start, end: start + length }
+    : null;
+}
+
 /** המרחק האנכי מ-y לשורה הקרובה ביותר ב-fragment שמכילה את ה-pm. */
 function lineDistance(fragment: Element, pm: number, y: number): number {
   let best = Infinity;
