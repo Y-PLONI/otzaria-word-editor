@@ -37,7 +37,7 @@ const selection = () => app.js(`(async () => {
 const caret = () => app.js(`(() => {
   const ed = window.__otzariaEditor.superdoc.activeEditor;
   const target = ed.host.readLiveSelectionSyncSnapshot()?.selectionTarget;
-  const r = document.querySelector('.sd-v2-local-selection-caret')?.getBoundingClientRect();
+  const r = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null)?.getBoundingClientRect();
   return { offset: target?.end?.offset, blockId: target?.end?.blockId,
     x: r?.left, y: r ? (r.top + r.bottom) / 2 : null };
 })()`);
@@ -127,9 +127,29 @@ try {
     await expectRange(`${arrow} קורס לצד החזותי בתוך ספרות`, expected, expected);
   }
 
-  const a = await at(digits, 5);
-  await key('ArrowRight');
-  const b = await caret();
+  // נקודות הגרירה נלקחות מתיבת התו `2` (היסטים 5..6), ולא מהסמן המצויר: ב-superdoc 2.33
+  // הסמן בתוך אי ספרות מצויר בצד הלא נכון של ההיסט, והגרירה ממנו נחתה בפסקה אחרת.
+  await at(digits, 5);
+  const two = await app.js(`(() => {
+    for (const run of document.querySelectorAll('.superdoc-text-run')) {
+      const t = run.firstChild;
+      if (!t || t.nodeType !== 3) continue;
+      const i = t.data.indexOf('12345');
+      if (i < 0) continue;
+      // superdoc 2.33 גולל אוטומטית כשהעכבר בגרירה קרוב (40px) לקצה מיכל הגלילה,
+      // ובחלון ה-QA הנמוך השורה הזאת יושבת שם. במרכז אין גלילה.
+      run.scrollIntoView({ block: 'center' });
+      const r = document.createRange();
+      r.setStart(t, i + 1);
+      r.setEnd(t, i + 2);
+      const b = r.getBoundingClientRect();
+      return { left: b.left, right: b.right, y: (b.top + b.bottom) / 2 };
+    }
+    return null;
+  })()`);
+  if (!two) throw new Error('התו 2 של 12345 לא נמצא בציור');
+  const a = { x: two.left + 1, y: two.y };
+  const b = { x: two.right - 1, y: two.y };
   for (const [from, to, arrow, expected] of [
     [a, b, 'ArrowLeft', 5], [b, a, 'ArrowRight', 6],
   ]) {

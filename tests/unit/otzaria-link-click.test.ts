@@ -3,8 +3,8 @@
  *
  * הבדיקה מקבעת את מה שנמדד על המנוע: ריצה שהיא חלק מקישור נושאת
  * `data-link-rid`; קישור בסכימה חסומה מצויר כ-`<span data-link-blocked>`
- * ולעולם לא כ-`<a>`; ו-`hyperlinks.list()` הוא המקום היחיד שבו ה-`rId` הזה
- * מתורגם ליעד — ‏`stories[].hyperlinks[]`, לא `items[]`.
+ * ולעולם לא כ-`<a>`. נתמכים גם stories/rId של המנוע הישן וגם items/כתובות
+ * של 2.37, בלי להניח שמזהה ה-Relationship מופיע בתשובה החדשה.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { installOtzariaLinkClicks } from '../../src/engine/otzaria-link-click';
@@ -56,6 +56,159 @@ function anchorRun(rId: string, href: string): HTMLElement {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function modernItem(blockId: string, start: number, end: number, href: string) {
+  return {
+    id: `hyperlink:${blockId}:${start}`,
+    address: { kind: 'inline', nodeType: 'hyperlink', anchor: {
+      start: { blockId, offset: start }, end: { blockId, offset: end },
+    } },
+    properties: { href },
+  };
+}
+
+function modernPaint(container: HTMLElement, blockId: string, start: number, text = 'אחד'): HTMLElement {
+  const fragment = document.createElement('div');
+  fragment.className = 'superdoc-fragment';
+  fragment.setAttribute('data-source-node-id', blockId);
+  fragment.setAttribute('data-pm-start', '1');
+  const run = blockedRun('rid-not-returned-by-current-api', text);
+  run.setAttribute('data-pm-start', String(start + 1));
+  run.setAttribute('data-pm-end', String(start + text.length + 1));
+  fragment.appendChild(run);
+  container.appendChild(fragment);
+  return run;
+}
+
+describe('2.37 hyperlink addresses', () => {
+  beforeEach(() => { document.body.textContent = ''; });
+
+  it('resolves a later paragraph-local run when the first fragment is virtualized away', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const list = () => ({ items: [modernItem('b1', 79, 82, 'otzaria://open/book/79')] });
+    const navigate = vi.fn(() => ({ ok: true }));
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list } } } }, { navigate });
+    try {
+      const run = modernPaint(container, 'b1', 79);
+      const fragment = run.parentElement!;
+      fragment.classList.add('ts-para');
+      fragment.removeAttribute('data-pm-start');
+      fragment.setAttribute('data-continues-from-prev', 'true');
+      run.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(navigate).toHaveBeenCalledWith({ kind: 'book', id: 79, index: 0 });
+    } finally { handle.dispose(); }
+  });
+
+  it('retains absolute run origins for the older painter', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const list = () => ({ items: [modernItem('b1', 0, 3, 'otzaria://open/book/101')] });
+    const navigate = vi.fn(() => ({ ok: true }));
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list } } } }, { navigate });
+    try {
+      const run = modernPaint(container, 'b1', 0);
+      run.parentElement!.setAttribute('data-pm-start', '101');
+      run.setAttribute('data-pm-start', '101');
+      run.setAttribute('data-pm-end', '104');
+      run.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(navigate).toHaveBeenCalledWith({ kind: 'book', id: 101, index: 0 });
+    } finally { handle.dispose(); }
+  });
+
+  it('uses the clicked span for identical adjacent labels, ignoring empty remnants and another caret position', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const list = vi.fn(() => ({ items: [
+      modernItem('b1', 0, 3, 'otzaria://open/book/1'),
+      modernItem('b1', 3, 3, 'otzaria://open/book/99'),
+      modernItem('b1', 3, 6, 'otzaria://open/book/2'),
+      modernItem('b2', 3, 6, 'otzaria://open/book/88'),
+    ], total: 4, evaluatedRevision: 'r1' }));
+    const navigate = vi.fn(() => ({ ok: true }));
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list },
+      selection: { current: () => ({ selectionTarget: { start: { blockId: 'b2' }, end: { blockId: 'b2' } } }) },
+    } } }, { navigate });
+    try {
+      const first = modernPaint(container, 'b1', 0);
+      const second = modernPaint(container, 'b1', 3);
+      second.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(navigate).toHaveBeenLastCalledWith({ kind: 'book', id: 2, index: 0 });
+      first.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(navigate).toHaveBeenLastCalledWith({ kind: 'book', id: 1, index: 0 });
+    } finally { handle.dispose(); }
+  });
+
+  it('requests later pages within the clicked block', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const list = vi.fn((query?: Record<string, unknown>) => ({
+      items: query?.offset === 0 ? [modernItem('b1', 10, 13, 'otzaria://open/book/1')]
+        : [modernItem('b1', 0, 3, 'otzaria://open/book/2')], total: 2, evaluatedRevision: 'r1',
+    }));
+    const navigate = vi.fn(() => ({ ok: true }));
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list } } } }, { navigate });
+    try {
+      modernPaint(container, 'b1', 0).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(navigate).toHaveBeenCalledWith({ kind: 'book', id: 2, index: 0 });
+      expect(list.mock.calls.map(([query]) => query)).toEqual([0, 1].map((offset) => ({
+        within: { kind: 'block', nodeType: 'paragraph', nodeId: 'b1' }, offset, limit: 100,
+      })));
+    } finally { handle.dispose(); }
+  });
+
+  it('scopes a header click to its public story', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const story = { kind: 'story', storyType: 'headerFooterPart', refId: 'rId3' };
+    const list = vi.fn(() => ({ items: [modernItem('header1', 0, 3, 'otzaria://open/book/3')] }));
+    const navigate = vi.fn(() => ({ ok: true }));
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list },
+      selection: { current: () => ({ selectionTarget: { story, start: { blockId: 'header1' }, end: { blockId: 'header1' } } }) },
+    } } }, { navigate });
+    try {
+      modernPaint(container, 'header1', 0).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({ in: story }));
+      expect(navigate).toHaveBeenCalledWith({ kind: 'book', id: 3, index: 0 });
+    } finally { handle.dispose(); }
+  });
+
+  it('does not guess when two different targets contain the clicked span', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const list = () => ({ items: [modernItem('b1', 0, 6, 'otzaria://open/book/1'), modernItem('b1', 0, 3, 'otzaria://open/book/2')] });
+    const navigate = vi.fn(() => ({ ok: true }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list } } } }, { navigate });
+    try {
+      modernPaint(container, 'b1', 0).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(navigate).not.toHaveBeenCalled();
+    } finally { handle.dispose(); warn.mockRestore(); }
+  });
+
+  it('cancels a pending lookup after another user input', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    let finish!: (value: unknown) => void;
+    const list = () => new Promise((resolve) => { finish = resolve; });
+    const navigate = vi.fn(() => ({ ok: true }));
+    const handle = installOtzariaLinkClicks(container, { activeEditor: { doc: { hyperlinks: { list } } } }, { navigate });
+    try {
+      modernPaint(container, 'b1', 0).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      container.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+      finish({ items: [modernItem('b1', 0, 3, 'otzaria://open/book/1')] });
+      await flush();
+      expect(navigate).not.toHaveBeenCalled();
+    } finally { handle.dispose(); }
+  });
+});
 
 describe('installOtzariaLinkClicks', () => {
   beforeEach(() => {

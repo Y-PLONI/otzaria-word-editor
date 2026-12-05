@@ -61,7 +61,7 @@ const mouse = (type, x, y, extra = {}) =>
 const selection = () =>
   app
     .js(`(() => {
-      const caret = document.querySelector('.sd-v2-local-selection-caret');
+      const caret = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null);
       const rect = caret ? caret.getBoundingClientRect() : null;
       const snap = window.__otzariaEditor?.ui?.selection?.getSnapshot();
       const t = snap?.selectionTarget;

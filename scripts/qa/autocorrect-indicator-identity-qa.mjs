@@ -8,7 +8,7 @@ async function hoverCopyright(nth, blockId = null) {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node, count = 0;
     while ((node = walker.nextNode())) {
-      const fragment = node.parentElement?.closest('[data-source-node-id][data-pm-start]');
+      const fragment = node.parentElement?.closest('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');
       if (!fragment || (${JSON.stringify(blockId)} !== null && fragment.getAttribute('data-source-node-id') !== ${JSON.stringify(blockId)})) continue;
       for (let i = 0; i < node.length; i++) {
         if (node.nodeValue[i] !== '©' || count++ !== ${nth}) continue;
@@ -51,7 +51,7 @@ try {
   await app.press('Delete', 'Delete', 46);
   await app.press('Delete', 'Delete', 46);
   await app.sleep(700);
-  const remaining = await app.js("[...document.querySelectorAll('[data-source-node-id][data-pm-start]')].map(el => el.textContent).join('')");
+  const remaining = await app.js("[...document.querySelectorAll('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]')].map(el => el.textContent).join('')");
   if (remaining !== '© © ') throw new Error(`The first correction was not deleted: ${JSON.stringify(remaining)}`);
   if (await hoverCopyright(0)) report.fail('מחיקה אינה משייכת את המקור של המילה שנמחקה למילה ששרדה');
   else report.pass('מחיקה אינה משייכת את המקור של המילה שנמחקה למילה ששרדה');

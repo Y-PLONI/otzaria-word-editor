@@ -197,9 +197,25 @@ button:disabled {
 
    שני שומרים: scripts/page-gutter-probe.mjs מודד שהמרווח מעל, בין ומתחת זהים
    בכל אחוז זום — כלומר גם היום שבו המנוע ישנה את ה-`gap` שלו ייפול שם ולא
-   אצל המשתמש — ו-styles/print.css מאפס את הריפוד בגיליון. */
-.editor-stack__host .presentation-editor {
+   אצל המשתמש — ו-styles/print.css מאפס את הריפוד בגיליון.
+
+   superdoc 2.30: המחלקה `.presentation-editor` נעלמה (הצייר החדש: `ts-root` >
+   `ts-layout superdoc-layout`), והכלל הפסיק לחול בשקט — נמדד ב-page-gutter-probe:
+   `0px` מעל העמוד הראשון בכל אחוז זום. `.superdoc-layout` קיימת בשתי הגרסאות (ב-2.23
+   על אותו אלמנט כמו `.presentation-editor`), והיא גם מה ש-print.css מאפס
+   (ENGINE_LAYOUT_CLASS, engine/print.ts) — אותה ספציפיות בדיוק. */
+.editor-stack__host .superdoc-layout {
   padding-block: 24px !important;
+}
+
+/* אותו מרווח בצייר של 2.30. שם `.superdoc-layout` ממוקם `absolute` בגובה 0 והעמודים
+   `absolute` בתוכו, כך שהריפוד שלמעלה לא מזיז דבר. `ts-zoom-box` (ZOOM_BOX_CLASS,
+   engine/zoom-center.ts) הוא המיכל שגובהו המוגדל נכתב inline, והוא **מחוץ** ל-scale —
+   לכן הריפוד מוכפל בזום, כדי שמעל, בין ומתחת יישארו שווים בכל אחוז, כמו ב-2.23.
+   `content-box`: הגובה ה-inline הוא גובה הערימה, והריפוד בא בנוסף לו. */
+.editor-stack__host .ts-zoom-box {
+  box-sizing: content-box !important;
+  padding-block: calc(24px * var(--otzaria-zoom, 1)) !important;
 }
 
 /* מרכוז הזום — ולמה אין כאן כלל.
@@ -348,4 +364,24 @@ button:disabled {
    ההתנהגות עצמה: composables/dialog-default-action.ts. */
 [data-default-action] {
   font-weight: 600;
+}
+
+/* רווח בקצה של ריצה לטינית בשורה עברית (superdoc 2.33) — ראו engine/run-bidi-edges.ts.
+   התכונה נכתבת רק על ריצה שכל התווים החזקים בה הפוכים לכיוון השורה, ולכן
+   הסדר הפנימי שלה אינו משתנה; זז רק הצד שבו הניטרלי שבקצה מצויר. */
+.superdoc-text-run[data-owe-bidi-edge='ltr'] {
+  direction: ltr;
+}
+
+.superdoc-text-run[data-owe-bidi-edge='rtl'] {
+  direction: rtl;
+}
+
+/* ¶ של המנוע (superdoc 2.33 מצייר אותו בעצמו כשסימני העיצוב דלוקים) — מוסתר.
+   נמדד: בפסקה עברית הוא מצויר בצד הלא נכון — סוף שורה לטינית בקצה הימני (686)
+   ופסקה ריקה בקצה השמאלי (87), הפוך מ-Word. ה-¶ שלנו (PilcrowOverlay.vue,
+   formatting-marks-layer.ts) מעוגן לסוף הלוגי של הריצה האחרונה. בלי `display:none`
+   גם הטקסט המצויר של הפסקה כולל „¶”, והשוואת הפסקה לטקסט שלה נכשלת. */
+.superdoc-formatting-paragraph-mark {
+  display: none !important;
 }

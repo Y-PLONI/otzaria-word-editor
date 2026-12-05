@@ -24,6 +24,7 @@ import { mirrorComplexScript } from './docx-cs-mirror';
 import { alignComplexScriptStyles, ENGINE_TEMPLATE_CS_FONT } from './docx-cs-align';
 import { hasDeclaredRtlRuns, markRtlRuns } from './docx-run-direction';
 import { readStyleSheet, type StyleSheet } from './docx-style-sheet';
+import { alignPaperCodes } from './docx-paper-code';
 
 /** הספרה אופציונלית, בדיוק כמו ב-`CONTENT_PARTS` — זה אותו שם חלק. */
 const NUMBERING_PART = /^word\/numbering\d*\.xml$/i;
@@ -78,6 +79,7 @@ export function postflightDocx(bytes: Bytes): Promise<Bytes | null> {
       }
       next = mirrorComplexScript(next) ?? next;
       if (NUMBERING_PART.test(name)) next = uniqueNumberingIds(next) ?? next;
+      if (name === 'word/document.xml') next = alignPaperCodes(next) ?? next;
       return next === xml ? null : next;
     },
     prepare,

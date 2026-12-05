@@ -89,7 +89,7 @@ async function openDocx(buffer, name) {
 async function selectLine(needle) {
   const spot = await app.js(
     `(function(){
-      var frags=document.querySelectorAll('[data-source-node-id][data-pm-start]');
+      var frags=document.querySelectorAll('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');
       for(var i=0;i<frags.length;i++){
         if((frags[i].textContent||'').indexOf(${JSON.stringify(needle)})<0) continue;
         var l=frags[i].children[0]; if(!l) return '';

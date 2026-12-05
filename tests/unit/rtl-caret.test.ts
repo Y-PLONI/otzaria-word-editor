@@ -856,18 +856,30 @@ describe('installRtlVisualArrows', () => {
     handle.dispose();
   });
 
-  it('היעד הוא ההיסט הנוכחי — ההקשה נבלעת ואינה נמסרת למנוע', () => {
+  it('ציור שמפגר אחרי התצלום: ההליכה יוצאת מההיסט שבתצלום, לא מה-x המצויר', () => {
     // הציור מפגר אחרי התצלום (פער מתועד): התצלום כבר על היסט 9, והסמן עדיין
-    // מצויר ב-x של 10. אז החישוב מחזיר את היסט 9 עצמו — ואילו מסרנו את
-    // ההקשה למנוע הוא היה מזיז לוגית, כלומר שמאלה על המסך.
+    // מצויר ב-x של 10. להיסט 9 יש חריץ בשורה, ולכן הוא נקודת המוצא — צעד אחד
+    // ממנו, כמו ש-Shift+חץ מאותו מקום מגיע ל-6. (עד 2.33 החישוב יצא מה-x הישן,
+    // החזיר את 9 עצמו והקשה נבלעה; ב-2.33 נמדד שהסמן המצויר עצמו שגוי בריצת
+    // רווח בודד — ראו findTarget.)
     const state = setup({ caretOffset: 9, caretX: 968.2 });
     const { host, line, superdoc, setSelectionTarget } = state;
     const handle = installRtlVisualArrows({ host, superdoc });
 
     const event = press(line, 'ArrowRight');
 
-    expect(event.defaultPrevented, 'אין לאן לזוז — אבל ההקשה שלנו').toBe(true);
-    expect(setSelectionTarget, 'אין מה לכתוב').not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(true);
+    expect(written(setSelectionTarget).target.end.offset).toBe(6);
+    expect(written(setSelectionTarget).target.start.offset).toBe(6);
+    handle.dispose();
+  });
+
+  it('הסמן המצויר בצד הלא נכון של ההיסט (2.33) — ההליכה יוצאת מהחריץ', () => {
+    // אותה פסקה: התצלום על 9, והסמן מצויר הרחק — כאילו ב-x של תו אחר.
+    const state = setup({ caretOffset: 9, caretX: 900 });
+    const handle = installRtlVisualArrows(state);
+    press(state.line, 'ArrowRight');
+    expect(written(state.setSelectionTarget).target.end.offset).toBe(6);
     handle.dispose();
   });
 
@@ -1099,6 +1111,51 @@ describe('installRtlVisualArrows', () => {
     expectAlive(state, state.line);
     handle.dispose();
     state.release();
+  });
+
+  const openRange = (state: Setup, start: number, end: number) => {
+    state.superdoc.activeEditor!.host!.readLiveSelectionSyncSnapshot = () => ({
+      selectionTarget: {
+        start: { kind: 'text', blockId: 'p1', offset: start },
+        end: { kind: 'text', blockId: 'p1', offset: end },
+      },
+    });
+  };
+
+  it('superdoc 2.33: בחירה פתוחה בלי עוגן ידוע — קדימה (כמו אחרי Ctrl+A): הראש הוא הסוף', () => {
+    // נמדד: התצלום מחזיר טווח מסודר בלי כיוון, והחצים של המנוע לוגיים.
+    const state = setup();
+    const handle = installRtlVisualArrows(state);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ש', code: 'KeyA', ctrlKey: true }));
+    openRange(state, 0, 9);
+    expect(press(state.line, 'ArrowRight', { shiftKey: true }).defaultPrevented).toBe(true);
+    // כמו Shift+→ מסמן מכווץ ב-9: הראש נע ל-6, והעוגן נשאר 0.
+    expect(written(state.setSelectionTarget).target.start.offset).toBe(0);
+    expect(written(state.setSelectionTarget).target.end.offset).toBe(6);
+    handle.dispose();
+  });
+
+  it('superdoc 2.33: בחירה לאחור (Shift+Home) — העוגן הוא הסמן שלפני Shift', () => {
+    const state = setup();
+    const handle = installRtlVisualArrows(state);
+    // הסמן מכווץ ב-9 כש-Shift נלחץ; אחרי Shift+Home התצלום הוא 0..9.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true }));
+    openRange(state, 0, 9);
+    expect(press(state.line, 'ArrowLeft', { shiftKey: true }).defaultPrevented).toBe(true);
+    const target = written(state.setSelectionTarget).target;
+    expect(target.start.offset, 'העוגן נשאר 9').toBe(9);
+    expect(target.end.offset, 'הראש זז מ-0').not.toBe(0);
+    expect(target.end.offset).toBeLessThan(9);
+    handle.dispose();
+  });
+
+  it('superdoc 2.33: בחירה פתוחה בשורה לטינית נשארת למנוע (שם הלוגי נכון)', () => {
+    const state = setup({ rtl: false });
+    const handle = installRtlVisualArrows(state);
+    openRange(state, 0, 9);
+    expect(press(state.line, 'ArrowRight', { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(state.setSelectionTarget).not.toHaveBeenCalled();
+    handle.dispose();
   });
 
   const dragRange = (state: Setup, from = 1043.4, to = 1010.1, modifiers: MouseEventInit = {}) => {

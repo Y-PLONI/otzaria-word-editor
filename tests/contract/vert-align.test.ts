@@ -44,17 +44,22 @@ function readControllerChunk(): string {
   return read(join(CHUNKS_DIR, file));
 }
 
-const CHUNK = readControllerChunk();
+/** superdoc 2.37: הקטלוג והקבועים עברו ל-`command-results-*.es.js`, שה-controller מייבא. */
+const COMMAND_RESULTS = readdirSync(CHUNKS_DIR).find((name) => /^command-results-.*\.es\.js$/.test(name));
+const CHUNK = [readControllerChunk(), COMMAND_RESULTS ? readFileSync(join(CHUNKS_DIR, COMMAND_RESULTS), 'utf8') : ''].join('\n');
 
 /** כל מזהי הפקודות ב-`COMMAND_CATALOG` של ה-controller. */
 const COMMAND_IDS = [...CHUNK.matchAll(/^\t\tid: "([^"]+)",$/gm)].map((match) => match[1]);
 
+/**
+ * כל קבצי ה-ESM של המנוע. מ-docx-engine של superdoc 2.33 המנוע מפוצל ל-chunks עם
+ * hash בשם, ורישום המפתח עבר מ-docx-engine.es.js לאחד מהם (נמדד: lists-linked-*.js).
+ */
 function engineHas(needle: string): boolean {
-  for (const name of ['document-runtime.js', 'docx-engine.es.js']) {
-    const path = join(ENGINE_DIR, name);
-    if (existsSync(path) && read(path).includes(needle)) return true;
-  }
-  return false;
+  if (!existsSync(ENGINE_DIR)) return false;
+  return readdirSync(ENGINE_DIR)
+    .filter((name) => name.endsWith('.js'))
+    .some((name) => read(join(ENGINE_DIR, name)).includes(needle));
 }
 
 describe('המסלול שנבחר קיים', () => {

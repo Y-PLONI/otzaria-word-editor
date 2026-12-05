@@ -74,7 +74,7 @@ const caret = () =>
   app
     .js(`JSON.stringify((function () {
       var shell = document.querySelector('.word-app-shell');
-      var el = document.querySelector('.sd-v2-local-selection-caret');
+      var el = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null);
       var byAttr = document.querySelector('[data-v2-local-selection-caret]');
       var cs = el ? getComputedStyle(el) : null;
       return {

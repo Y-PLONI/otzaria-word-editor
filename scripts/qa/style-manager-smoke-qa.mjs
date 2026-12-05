@@ -23,11 +23,11 @@ try{
   const submit=async()=>{assert.equal(await click('[data-testid="style-dialog"] .sd-btn-primary'),true);await until(async()=>!(await app.exists('[data-testid="style-dialog"]')));};
   await app.caretPara('',{verifyMs:10000});await app.type('בדיקת סגנונות בטוחה',30);
   await app.js('window.__styleSmokeHost=window.__qa.sd()');
-  const before=await ask('window.__qa.doc().history.get().then(h=>h.undoDepth)');
+  const before=await ask('Promise.resolve(window.__qa.doc().history.get()).then(h=>h.undoDepth)');
   await rightClick('.style-card');await open('modify');
   await fill('[data-testid="style-dialog"] input[aria-label="גודל, בנקודות"]','17');await submit();
   assert.equal(await text(),'בדיקת סגנונות בטוחה');
-  const after=await ask('window.__qa.doc().history.get().then(h=>h.undoDepth)');assert.equal(after,before+1);
+  const after=await ask('Promise.resolve(window.__qa.doc().history.get()).then(h=>h.undoDepth)');assert.equal(after,before+1);
   await sleep(300);
   const font=await app.js(`(()=>{const e=document.querySelector('.editor-stack .superdoc-text-run');return e?getComputedStyle(e).fontSize:null})()`);assert.equal(font,'22.6667px');
   assert.equal(await app.js('window.__qa.sd()===window.__styleSmokeHost'),true);

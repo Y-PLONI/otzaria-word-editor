@@ -31,6 +31,15 @@ try {
     const buf = fixture(test);
     const url = 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,' + buf.toString('base64');
     await app.js(`window.__qaHost.replies['fs.pickUserFile']=()=>Promise.resolve({success:true,error:null,data:{token:${JSON.stringify(test.name)},url:${JSON.stringify(url)},name:'toc-safety.docx',size:${buf.length},access:'readwrite'}})`);
+    // superdoc 2.37: הייצוא של הסיבוב הקודם מסמן את המסמך כמלוכלך, וה-autosave
+    // („מייצא…”) רץ בדיוק כשפותחים את הבא — „פתח קובץ” נחסם אז („השמירה עוד
+    // רצה”), והמקרה הבא נמדד על המסמך הקודם. מחכים שה-autosave יתחיל ויסתיים:
+    // „שינויים לא שמורים” הוא המצב שלפניו, ולכן גם עליו ממתינים.
+    for (let waited = 0; waited < 15_000; waited += 250) {
+      const pill = await app.js('(document.querySelector(".save-state-pill")||{}).textContent||""');
+      if (!/מייצא|שומר|לא שמורים/.test(pill)) break;
+      await app.sleep(250);
+    }
     await app.tab('קובץ');
     await app.click('פתח קובץ', { after: 500 });
     await app.clickSel('.open-browse', 0, { after: 7000 });

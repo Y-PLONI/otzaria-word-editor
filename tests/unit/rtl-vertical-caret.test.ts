@@ -477,6 +477,19 @@ const threeParagraphs = () =>
     caretX: 700,
   });
 
+/**
+ * העמודה נזרעה מחדש: ההקשה האחרונה נחתה ב-p3 מתחת ל-x שבו הסמן ישב אחרי האיפוס,
+ * ולא מתחת לעמודה הישנה (700 — היסט ~48). עד superdoc 2.30 האיפוס נראה כמסירה
+ * למנוע, כי עמודה בתוך השורה נמסרה; מ-2.33 גם היא שלנו (ראו rtl-vertical-caret.ts).
+ */
+const expectReseeded = (after: KeyboardEvent, state: Setup, offset: number): void => {
+  expect(after.defaultPrevented, 'ההקשה שלנו').toBe(true);
+  const calls = state.setSelectionTarget.mock.calls.length;
+  const end = written(state.setSelectionTarget, calls - 1).target.end;
+  expect(end.blockId).toBe('p3');
+  expect(Math.abs(end.offset - offset), `נחת ב-${end.offset}, צפוי ~${offset} ולא ~48`).toBeLessThanOrEqual(1);
+};
+
 describe('installRtlVerticalArrows — התקלה שדווחה', () => {
   it('חץ למטה לשורה קצרה: הסמן נקבע ל**סוף** השורה, ולא לתחילתה', () => {
     const state = setup({
@@ -639,7 +652,8 @@ describe('installRtlVerticalArrows — מה שנמסר למנוע', () => {
     expect(state.seen(), 'היירוט רץ והגיע להכרעה').toBeGreaterThan(0);
   };
 
-  it('עמודה שנופלת בתוך שורת היעד — המנוע נמדד תקין', () => {
+  it('עמודה שנופלת בתוך שורת יעד עברית — מ-superdoc 2.33 שלנו, לא של המנוע', () => {
+    // נמדד בשער: בפסקה עברית גולשת, עמודה ב-50% — המנוע נחת ב-959.2 במקום 752.4.
     const state = setup({
       paras: [
         { id: 'p1', lines: [LONG] },
@@ -650,7 +664,10 @@ describe('installRtlVerticalArrows — מה שנמסר למנוע', () => {
     });
     const handle = installRtlVerticalArrows({ host: state.host, superdoc: state.superdoc });
 
-    expectHandedOver(press(state.source, 'ArrowDown'), state);
+    expect(press(state.source, 'ArrowDown').defaultPrevented).toBe(true);
+    const end = written(state.setSelectionTarget).target.end;
+    expect(end.blockId).toBe('p2');
+    expect(end.offset).toBe(3);
     handle.dispose();
   });
 
@@ -1046,8 +1063,7 @@ describe('installRtlVerticalArrows — עמודת המטרה', () => {
 
     // העמודה נזרעה מחדש מהסמן, שיושב על 980.1 — בתוך השורה הארוכה שמתחת,
     // ושם המנוע נמדד תקין.
-    expect(after.defaultPrevented, 'נמסר למנוע').toBe(false);
-    expect(state.setSelectionTarget, 'ולא נכתב דבר נוסף').toHaveBeenCalledTimes(1);
+    expectReseeded(after, state, 9);
     handle.dispose();
   });
 
@@ -1060,8 +1076,7 @@ describe('installRtlVerticalArrows — עמודת המטרה', () => {
 
     const after = press(state.source, 'ArrowDown');
 
-    expect(after.defaultPrevented).toBe(false);
-    expect(state.setSelectionTarget).toHaveBeenCalledTimes(1);
+    expectReseeded(after, state, 9);
     handle.dispose();
   });
 
@@ -1073,8 +1088,7 @@ describe('installRtlVerticalArrows — עמודת המטרה', () => {
     press(state.source, 'ArrowDown', { shiftKey: true });
     const after = press(state.source, 'ArrowDown');
 
-    expect(after.defaultPrevented).toBe(false);
-    expect(state.setSelectionTarget).toHaveBeenCalledTimes(1);
+    expectReseeded(after, state, 9);
     handle.dispose();
   });
 
@@ -1098,8 +1112,7 @@ describe('installRtlVerticalArrows — עמודת המטרה', () => {
       const after = press(state.source, 'ArrowDown');
 
       // העמודה נזרעה מחדש מהסמן שעל 980.1, שבתוך השורה הארוכה שמתחת.
-      expect(after.defaultPrevented, 'נמסר למנוע אחרי האיפוס').toBe(false);
-      expect(state.setSelectionTarget).toHaveBeenCalledTimes(1);
+      expectReseeded(after, state, 9);
     } finally {
       document.removeEventListener('keydown', swallow, true);
       handle.dispose();
@@ -1131,8 +1144,7 @@ describe('installRtlVerticalArrows — עמודת המטרה', () => {
     // הארוכה שמתחת, ולכן ההקשה נמסרת למנוע. אילו העמודה נשארה 700, המודול היה
     // כותב שוב.
     const after = press(state.source, 'ArrowDown');
-    expect(after.defaultPrevented, 'נמסר למנוע אחרי האיפוס').toBe(false);
-    expect(state.setSelectionTarget).toHaveBeenCalledTimes(1);
+    expectReseeded(after, state, 9);
     handle.dispose();
   });
 
@@ -1155,8 +1167,7 @@ describe('installRtlVerticalArrows — עמודת המטרה', () => {
 
     // העמודה נזרעה מחדש מהסמן, שיושב עכשיו בתוך השורה הקצרה — ומשם השורה
     // הארוכה שמתחת מכילה את העמודה, כלומר המנוע צודק וההקשה נמסרת לו.
-    expect(after.defaultPrevented, 'נמסר למנוע אחרי הזריעה מחדש').toBe(false);
-    expect(state.setSelectionTarget).not.toHaveBeenCalled();
+    expectReseeded(after, state, 4);
     handle.dispose();
   });
 

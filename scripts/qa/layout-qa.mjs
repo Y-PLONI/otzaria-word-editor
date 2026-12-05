@@ -281,10 +281,10 @@ try {
     await checkItem('גודל ← Letter', 'גודל', 'Letter', {
       tag: 'pgSz',
       expect: { w: 12240, h: 15840 },
-      extra: (r) => {
-        const a = attrs(el(r.sect, 'pgSz'));
-        return a.code === '1' ? null : `w:code=${a.code ?? '—'} (צפוי 1)`;
-      },
+      // `w:code` אינו נבדק כאן: השער קורא את הייצוא הגולמי של המנוע (`__qa.exportBase64`),
+      // ומ-superdoc 2.30 המנוע משאיר בו את הקוד הקודם (#4139). הקובץ שנשמר עובר את
+      // `alignPaperCodes` (engine/docx-paper-code.ts) — נבדק ב-tests/unit/docx-postflight.test.ts
+      // וב-docx-paper-code.test.ts. ב-2.23 המנוע כותב 1 בעצמו.
     });
     // גודל על מסמך שהוא לרוחב: המידות חייבות להתהפך, ו-w:orient להישאר.
     await app.reset();

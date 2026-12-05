@@ -59,10 +59,12 @@ const paintedLines = () =>
     .js(
       `(function(){
         var out = [];
-        Array.prototype.forEach.call(document.querySelectorAll('[data-source-node-id][data-pm-start]'), function(frag){
-          var base = Number(frag.getAttribute('data-pm-start'));
+        // superdoc 2.30: הטווח אינו על השורה/ה-fragment אלא על נושאי הטקסט שבתוכם.
+        var pm = function (el, end) { var a = el.getAttribute(end ? 'data-pm-end' : 'data-pm-start'); if (a !== null) return Number(a); var best = NaN; Array.prototype.forEach.call(el.querySelectorAll('.superdoc-text-run, .superdoc-tab, .superdoc-empty-run'), function (c) { var v = c.getAttribute(end ? 'data-pm-end' : 'data-pm-start'); if (v === null) return; v = Number(v); if (!isFinite(best) || (end ? v > best : v < best)) best = v; }); return best; };
+        Array.prototype.forEach.call(document.querySelectorAll('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]'), function(frag){
+          var base = pm(frag, false);
           Array.prototype.forEach.call(frag.children, function(line){
-            var s = Number(line.getAttribute('data-pm-start')), e = Number(line.getAttribute('data-pm-end'));
+            var s = pm(line, false), e = pm(line, true);
             if (!isFinite(s) || !isFinite(e)) return;
             var r = line.getBoundingClientRect();
             out.push({ blockId: frag.getAttribute('data-source-node-id'), base: base,
@@ -119,6 +121,12 @@ async function rtlLinesNow() {
 }
 
 async function caretAt(line) {
+  // השורה נגללת למרכז ונמדדת מחדש: בחלון ה-QA הנמוך שורה בתחתית נמצאת מחוץ
+  // למיכל הגלילה, ולחיצה עליה נחתה על המיכל עצמו (נמדד ב-superdoc 2.33).
+  await app.js(`document.querySelector('.superdoc-fragment[data-source-node-id="${line.blockId}"]')?.scrollIntoView({ block: 'center' })`);
+  await app.sleep(200);
+  const fresh = (await paintedLines()).find((l) => l.blockId === line.blockId && l.startOffset === line.startOffset);
+  if (fresh) line = fresh;
   await app.clickAt(line.x, line.y);
   await app.sleep(500);
   return selection();

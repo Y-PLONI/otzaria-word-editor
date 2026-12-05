@@ -190,6 +190,41 @@ describe('SuperDoc dictation target', () => {
     }));
   });
 
+  it('superdoc 2.33: split outside the body is unavailable — falls back to the engine Enter at the caret', async () => {
+    // נמדד: blocks.split בהערת שוליים → CAPABILITY_UNAVAILABLE; text.enter מפצל ומשאיר
+    // את הסמן בתחילת הפסקה החדשה.
+    const { sd, doc, selection } = superdocMock();
+    const story = { kind: 'story', storyType: 'footnote', noteId: '1' };
+    doc.blocks.split.mockResolvedValueOnce({
+      success: false,
+      failure: { code: 'CAPABILITY_UNAVAILABLE' },
+    } as never);
+    const enter = vi.fn(async () => ({ status: 'committed', receipt: { success: true } }));
+    const live = { selectionTarget: { end: { blockId: 'b2', offset: 0 } } };
+    Object.assign(sd.activeEditor, {
+      editCommands: { text: { enter } },
+      host: { readLiveSelectionSyncSnapshot: () => live },
+    });
+
+    const next = await superdocTarget(sd as never)!.breakLine({ ...at, story }, 7);
+
+    expect(selection.apply).toHaveBeenCalledWith(expect.objectContaining({
+      start: expect.objectContaining({ blockId: 'b', offset: 7, story }),
+    }));
+    expect(enter).toHaveBeenCalledTimes(1);
+    expect(next).toEqual({ blockId: 'b2', offset: 0, story });
+  });
+
+  it('another split failure does not press Enter', async () => {
+    const { sd, doc } = superdocMock();
+    doc.blocks.split.mockResolvedValueOnce({ success: false, failure: { code: 'TARGET_NOT_FOUND' } } as never);
+    const enter = vi.fn();
+    Object.assign(sd.activeEditor, { editCommands: { text: { enter } } });
+
+    expect(await superdocTarget(sd as never)!.breakLine(at, 7)).toBeNull();
+    expect(enter).not.toHaveBeenCalled();
+  });
+
   it('requires the previous draft text in the atomic replace request', async () => {
     const { sd, doc } = superdocMock();
     const target = superdocTarget(sd as never)!;

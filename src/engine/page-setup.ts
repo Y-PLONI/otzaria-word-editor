@@ -175,37 +175,8 @@ export const MARGIN_PRESETS: readonly MarginPreset[] = [
   { id: 'wide', label: 'רחב', hint: '2.54 ס"מ למעלה ולמטה, 5.08 בצדדים', top: 1440, right: 2880, bottom: 1440, left: 2880 },
 ];
 
-export interface PaperSize {
-  id: string;
-  label: string;
-  hint: string;
-  /** twips, לאורך. ראו הערת הפתיחה. */
-  widthTwips: number;
-  heightTwips: number;
-  /**
-   * `w:pgSz/@w:code` — קוד גודל הנייר של Windows (DMPAPER). Word כותב אותו
-   * לצד המידות, וקוד שאינו מתאים למידות מבלבל את דיאלוג ההדפסה.
-   */
-  code: string;
-}
-
-/** A4 ראשון: זו ברירת המחדל בעברית, והמסמך הריק של המנוע דווקא נפתח ב-Letter. */
-export const PAPER_SIZES: readonly PaperSize[] = [
-  { id: 'a4', label: 'A4', hint: '21 × 29.7 ס"מ', widthTwips: 11906, heightTwips: 16838, code: '9' },
-  { id: 'letter', label: 'Letter', hint: '21.6 × 27.9 ס"מ', widthTwips: 12240, heightTwips: 15840, code: '1' },
-  /**
-   * A5 — הגודל של קונטרס וחוברת, ולכן הוא כאן ולא ברשימת „גדלים נוספים”
-   * דמיונית: זהו הפורמט השני בשכיחותו בספרי קודש אחרי A4, והוא מה שתבנית
-   * „קונטרס A5” (engine/templates.ts) מבקשת. בלעדיו התבנית הייתה מייצרת A4
-   * ומודיעה על כך — כלומר כרטיס שמצייר גיליון קטן ומסמך שיוצא גדול.
-   *
-   * המידות: 148 × 210 מ״מ בתקן ISO. ‏148 מ״מ = ‎148/25.4×1440 = 8390.55 →
-   * 8391 twips, ו-210 מ״מ = 11906 twips. שהגובה של A5 שווה בדיוק לרוחב של A4
-   * אינו צירוף מקרים אלא ההגדרה של הסדרה: כל גודל הוא חצייה של קודמו לרוחב.
-   * `code` הוא `w:code` של Word ל-A5 (‏`dmPaperSize` = 11).
-   */
-  { id: 'a5', label: 'A5', hint: '14.8 × 21 ס"מ', widthTwips: 8391, heightTwips: 11906, code: '11' },
-];
+export { PAPER_SIZES, type PaperSize } from './paper-sizes';
+import { PAPER_SIZES, type PaperSize } from './paper-sizes';
 
 export type PageOrientation = 'portrait' | 'landscape';
 
@@ -234,6 +205,14 @@ export const COLUMN_GAP_TWIPS = 720;
  */
 interface SectionItem {
   address?: unknown;
+  index?: number;
+  /**
+   * אינדקסי הפסקאות בגוף, כמו `ordinal` של `blocks.list`. ב-2.15 נמדד טווח קצר
+   * מדי במקטע האחרון (ראו docs/engine-gaps.md); הקורא כאן מותח אותו עד סוף הגוף.
+   */
+  range?: { startParagraphIndex?: number; endParagraphIndex?: number };
+  /** `<w:type>` של המקטע: איך הוא **מתחיל**. בלי ערך = `nextPage`. */
+  breakType?: SectionBreakType | null;
   pageSetup?: { width?: number; height?: number; orientation?: string };
   /** שולי הדף, באינצ'ים — אותה יחידה שבה `setPageMargins` מקבל אותם. */
   margins?: { top?: number; right?: number; bottom?: number; left?: number };
@@ -321,8 +300,33 @@ export interface PageSetupDocumentApi {
       borders: PageBordersInput;
     }) => MaybePromise<DocReceipt>;
     clearPageBorders?: (input: { target: unknown }) => MaybePromise<DocReceipt>;
+    setBreakType?: (input: { target: unknown; breakType: SectionBreakType }) => MaybePromise<DocReceipt>;
+  };
+  /** מכאן ועד `history`: רק בשביל `applyColumnsToSelection`. */
+  selection?: {
+    current?: () => MaybePromise<
+      { empty?: boolean; target?: { segments?: readonly { blockId?: string; range?: { start?: number; end?: number } }[] } } | null | undefined
+    >;
+  };
+  blocks?: {
+    list?: (query: { nodeIds: string[]; includeText?: boolean } | { offset: number; limit: number }) => MaybePromise<
+      { blocks?: readonly { nodeId?: string; ordinal?: number; text?: string | null }[]; total?: number } | null | undefined
+    >;
+  };
+  create?: {
+    sectionBreak?: (input: {
+      at: { kind: 'before' | 'after'; target: { kind: 'block'; nodeType: 'paragraph'; nodeId: string } };
+      breakType: SectionBreakType;
+      representation: 'attachToPreviousParagraph';
+    }) => MaybePromise<DocReceipt>;
+  };
+  history?: {
+    beginGroup?: () => { groupId: string };
+    endGroup?: (input: { groupId: string }) => unknown;
   };
 }
+
+export type SectionBreakType = 'continuous' | 'nextPage' | 'evenPage' | 'oddPage';
 
 /** צד אחד של `<w:pgBorders>`, בשמות של החוזה. `style` הוא `string` חופשי בו — ראו הערת הפתיחה. */
 export interface PageBorderSide {
@@ -369,6 +373,10 @@ export interface PageSetupHost {
   activeEditor?: {
     doc?: PageSetupDocumentApi | null;
     pageMetrics?: PageMetricsSource | null;
+    /** superdoc 2.30, לא מוקלד: מלבני הכותרת/התחתית שצוירו. ראו readEffectiveMargins. */
+    pageFurniture?: {
+      getSnapshot?: () => { pages?: readonly { header?: unknown; footer?: unknown }[] } | null | undefined;
+    } | null;
   } | null;
 }
 
@@ -387,6 +395,13 @@ type Sections = NonNullable<PageSetupDocumentApi['sections']>;
 /** אינצ'ים מ-twips, מעוגל לשש ספרות: `round(x * 1440)` במנוע מחזיר את ה-twips המדויקים. */
 export function twipsToInches(twips: number): number {
   return twips / TWIPS_PER_INCH;
+}
+
+/** הסירוב של 2.31+ לקוד נייר שאינו הקוד הקיים של המקטע (ראו `setPageSize`). */
+export function isPaperSizeRejection(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  const message = String((error as { message?: unknown } | null)?.message ?? error);
+  return code === 'INVALID_INPUT' && message.includes('paperSize');
 }
 
 function unavailable(failedAction: string, detail: string, reason: string): CommandOutcome {
@@ -409,6 +424,8 @@ async function applyToSections(
     guard?: (section: SectionItem) => string | null;
     /** הודעת-מידע על הצלחה, נגזרת מהמקטעים שנכתבו בפועל. */
     note?: (sections: readonly SectionItem[]) => string | undefined;
+    /** אילו מקטעים לכתוב. בלעדיו — כולם. */
+    only?: (section: SectionItem, all: readonly SectionItem[]) => boolean;
   } = {},
 ): Promise<CommandOutcome> {
   const doc = (host as PageSetupHost | null | undefined)?.activeEditor?.doc;
@@ -427,7 +444,9 @@ async function applyToSections(
     return { ok: false, message: thrownText(failedAction, error), reason: 'threw' };
   }
 
-  const targets = items.filter((item) => item.address !== undefined && item.address !== null);
+  const targets = items.filter(
+    (item) => item.address !== undefined && item.address !== null && (extras.only?.(item, items) ?? true),
+  );
   if (targets.length === 0) {
     return unavailable(failedAction, 'לא נמצא מקטע במסמך', 'target-unresolved');
   }
@@ -548,29 +567,69 @@ function pxToTwips(value: unknown): number | null {
  * הטקסט מעל קו מסוים”. אותה נוסחה מופיעה גם במקור של מנוע הפריסה:
  * `max(topMargin, headerDistance + maxHeaderContentHeight)`.
  *
- * `pageMetrics.getSnapshot()` מחזיר את הערך **אחרי** ההרמה (66.4px גם כשכתוב
- * במסמך 0), ולכן הוא המקור הנכון לציור ולחסימה. הוא אינו בחוזה המוקלד של
- * `superdoc` — כמו `data-page-index` — ולכן הקריאה מתגוננת, יש נפילה אחורה
- * לערכי המסמך, ויש שער באריזה: tests/contract/engine-page-hooks.test.ts.
+ * ב-2.23 `pageMetrics.getSnapshot()` החזיר את הערך **אחרי** ההרמה (66.4px גם
+ * כשכתוב במסמך 0). ב-2.30 הוא מחזיר את הערך המוצהר בלבד, אף שהגוף עדיין מצויר
+ * מתחת לכותרת. הרצפה נגזרת עכשיו מ-`pageFurniture.getSnapshot()`, שמחזיק את
+ * מלבן הכותרת והתחתית כפי שצוירו: ראש הגוף = `header.yPx + header.heightPx`,
+ * וסוף הגוף = `footer.yPx`. נמדד על SuperDoc נקי בשתי הגרסאות:
+ * superdoc-measurements/issues/contract-effective-top-margin.
+ *
+ * שניהם אינם בחוזה המוקלד של `superdoc` — כמו `data-page-index` — ולכן הקריאה
+ * מתגוננת, ולוקחים את המקסימום של שני המקורות: בכל גרסה לפחות אחד מהם נושא
+ * את ההרמה, והשני אינו יכול להיות גבוה ממנה. שער באריזה:
+ * tests/contract/engine-page-hooks.test.ts.
  */
 function readEffectiveMargins(
   host: PageSetupTarget,
 ): { topTwips: number; bottomTwips: number } | null {
-  const snapshot = (host as PageSetupHost | null | undefined)?.activeEditor?.pageMetrics
-    ?.getSnapshot;
+  const editor = (host as PageSetupHost | null | undefined)?.activeEditor;
+  const snapshot = editor?.pageMetrics?.getSnapshot;
   if (typeof snapshot !== 'function') return null;
 
-  let base: { marginTopPx?: number; marginBottomPx?: number } | undefined;
+  let base: { heightPx?: number; marginTopPx?: number; marginBottomPx?: number } | undefined;
   try {
     base = snapshot()?.pages?.[0]?.base;
   } catch {
     return null;
   }
 
-  const topTwips = pxToTwips(base?.marginTopPx);
-  const bottomTwips = pxToTwips(base?.marginBottomPx);
+  let topPx = base?.marginTopPx;
+  let bottomPx = base?.marginBottomPx;
+  const furniture = editor ? readFurniture(editor) : null;
+  if (furniture && typeof topPx === 'number' && typeof bottomPx === 'number') {
+    const { header, footer } = furniture;
+    if (header) topPx = Math.max(topPx, header.yPx + header.heightPx);
+    if (footer && typeof base?.heightPx === 'number') bottomPx = Math.max(bottomPx, base.heightPx - footer.yPx);
+  }
+
+  const topTwips = pxToTwips(topPx);
+  const bottomTwips = pxToTwips(bottomPx);
   if (topTwips === null || bottomTwips === null) return null;
   return { topTwips, bottomTwips };
+}
+
+type FurnitureBox = { yPx: number; heightPx: number };
+
+/** מלבני הכותרת והתחתית של העמוד הראשון, כפי שצוירו; `null` כשאין קריאה. */
+function readFurniture(
+  editor: NonNullable<PageSetupHost['activeEditor']>,
+): { header: FurnitureBox | null; footer: FurnitureBox | null } | null {
+  const read = editor.pageFurniture?.getSnapshot;
+  if (typeof read !== 'function') return null;
+  let page: { header?: unknown; footer?: unknown } | undefined;
+  try {
+    page = read.call(editor.pageFurniture)?.pages?.[0];
+  } catch {
+    return null;
+  }
+  if (!page) return null;
+  const box = (value: unknown): FurnitureBox | null => {
+    const v = value as { yPx?: unknown; heightPx?: unknown } | null | undefined;
+    return typeof v?.yPx === 'number' && Number.isFinite(v.yPx) && typeof v.heightPx === 'number' && Number.isFinite(v.heightPx)
+      ? { yPx: v.yPx, heightPx: v.heightPx }
+      : null;
+  };
+  return { header: box(page.header), footer: box(page.footer) };
 }
 
 /** קריאה טרייה של נתוני המקטעים בלבד; null בזמן טעינה, כשל או החלפת מסמך. */
@@ -815,15 +874,20 @@ export function applyPaperSize(
     (sections) => {
       const setPageSetup = sections.setPageSetup;
       if (!setPageSetup) return null;
-      return (section, target) => {
+      return async (section, target) => {
         // בלי החלפה כאן נשארת סתירה בין `w:orient` ובין המידות בפועל.
         const { width, height } = sizeOf(section);
-        return setPageSetup({
-          target,
-          width: twipsToInches(width),
-          height: twipsToInches(height),
-          paperSize: size.code,
-        });
+        const input = { target, width: twipsToInches(width), height: twipsToInches(height) };
+        try {
+          return await setPageSetup({ ...input, paperSize: size.code });
+        } catch (error) {
+          // superdoc 2.31+: `paperSize` זורק INVALID_INPUT ("no named paper sizes are
+          // defined, so only the paper code the section already has is accepted"), ב-2.30
+          // הוא נבלע בשקט. נמדד: C:\OTZ\superdoc-measurements\issues\4139-…\scenario-split.mjs.
+          // המידות לבדן עדיין נכתבות; `w:code` נשאר הישן — עדיף על דף שלא השתנה כלל.
+          if (!isPaperSizeRejection(error)) throw error;
+          return setPageSetup(input);
+        }
       };
     },
     {
@@ -873,21 +937,186 @@ export function applyColumns(
     });
   }
 
-  return applyToSections(
-    host,
-    `שינוי מספר העמודות ל-${count} נכשל`,
-    (sections) => {
-      const setColumns = sections.setColumns;
-      if (!setColumns) return null;
-      return (_section, target) =>
-        setColumns({
-          target,
-          count,
-          gap: twipsToInches(COLUMN_GAP_TWIPS),
-          equalWidth: true,
-        });
+  return applyToSections(host, columnsFailure(count), pickSetColumns(count));
+}
+
+function columnsFailure(count: number): string {
+  return `שינוי מספר העמודות ל-${count} נכשל`;
+}
+
+function pickSetColumns(count: number): Parameters<typeof applyToSections>[2] {
+  return (sections) => {
+    const setColumns = sections.setColumns;
+    if (!setColumns) return null;
+    return (_section, target) =>
+      setColumns({
+        target,
+        count,
+        gap: twipsToInches(COLUMN_GAP_TWIPS),
+        equalWidth: true,
+      });
+  };
+}
+
+/** הפסקה האחרונה של מקטע. המקטע האחרון נמתח עד סוף הגוף — ראו `SectionItem.range`. */
+function sectionEnd(section: SectionItem, all: readonly SectionItem[], bodyLast: number): number | undefined {
+  const isLast = section === all[all.length - 1];
+  return isLast ? bodyLast : section.range?.endParagraphIndex;
+}
+
+interface SelectedSpan {
+  firstId: string;
+  lastId: string;
+  first: number;
+  last: number;
+  /** האינדקס של הפסקה האחרונה בגוף. */
+  bodyLast: number;
+}
+
+/**
+ * הפסקאות שבבחירה, כאינדקסים בגוף. `null` כשאין מה לתחום: בחירה ריקה, בחירה
+ * שאינה בגוף (תא טבלה, כותרת) או טווח חלקי בפסקה נדחים, כדי לא לשנות
+ * טקסט מחוץ לבחירה. רק סמן מכווץ מחיל את הפעולה על המסמך.
+ */
+async function selectedSpan(doc: PageSetupDocumentApi): Promise<SelectedSpan | null> {
+  const current = await doc.selection?.current?.();
+  const segments = current?.target?.segments ?? [];
+  if (current?.empty !== false) return null;
+  const unsupported = () => Object.assign(new Error('שינוי עמודות בבחירה זו אינו נתמך; יש לבחור פסקאות שלמות בגוף המסמך'), { code: 'unsupported-selection' });
+  if (segments.length === 0) throw unsupported();
+  const firstId = segments[0]?.blockId;
+  const lastId = segments[segments.length - 1]?.blockId;
+  if (!firstId || !lastId || !doc.blocks?.list) throw unsupported();
+
+  const listed = await doc.blocks.list({ nodeIds: firstId === lastId ? [firstId] : [firstId, lastId], includeText: true });
+  // A section boundary belongs between paragraphs. Never silently expand a
+  // character selection to whole endpoint paragraphs, or apply a table/header
+  // selection to the whole document. Partial paragraphs need explicit splitting
+  // with transactional history support before this operation can handle them.
+  const firstRange = segments[0]?.range;
+  const lastRange = segments[segments.length - 1]?.range;
+  const lastText = listed?.blocks?.find((block) => block.nodeId === lastId)?.text;
+  if (firstRange && firstRange.start !== 0) throw unsupported();
+  if (lastRange && (typeof lastText !== 'string' || lastRange.end !== lastText.length)) throw unsupported();
+  const ordinalOf = (id: string) => listed?.blocks?.find((block) => block.nodeId === id)?.ordinal;
+  const first = ordinalOf(firstId);
+  const last = ordinalOf(lastId);
+  // `total` של שאילתה עם `nodeIds` הוא מספר התוצאות המסוננות (נמדד ב-2.33: 2 מתוך 5),
+  // ולא גודל הגוף. את הגודל נותנת שאילתה בלי סינון.
+  const total = (await doc.blocks.list({ offset: 0, limit: 1 }))?.total;
+  if (first === undefined || last === undefined || typeof total !== 'number') throw unsupported();
+  return { firstId, lastId, first, last, bodyLast: total - 1 };
+}
+
+/**
+ * „עמודות” מהרצועה, כמו ב-Word: עם טקסט מסומן — רק עליו; בלי — על המסמך
+ * (`applyColumns`).
+ *
+ * Word עוטף את הבחירה בשני מעברי מקטע **רציפים** ומחיל `w:cols` על מה
+ * שביניהם. כאן אותו דבר, בשלושה צעדים (נמדד על 2.33.0 בדף נקי, ראו
+ * superdoc-measurements/issues/contract-columns-selection):
+ *
+ * 1. `create.sectionBreak` לפני הפסקה הראשונה ואחרי האחרונה, עם
+ *    `attachToPreviousParagraph` כדי שלא תיוולד פסקה ריקה. מעבר שנופל על גבול
+ *    קיים (תחילת הגוף, סופו, או תחילת מקטע) אינו נוצר. עד 2.32 המקטע שנוצר כך
+ *    לא הופיע ב-`sections.list` (#4139), ולכן זה דורש 2.33.
+ * 2. `<w:type>` מתאר איך מקטע **מתחיל**. המעבר שאחרי הבחירה משאיר את המקטע
+ *    שאחריו עם הסוג של המקטע המקורי, בדרך כלל `nextPage`. בלי תיקון, הטקסט
+ *    שאחרי הבחירה קפץ לעמוד חדש (נמדד: „four” בעמוד 2). לכן כל מקטע שמתחיל
+ *    בגבול חדש מקבל `continuous`, וכל מקטע שמתחיל בגבול ישן מקבל בחזרה את
+ *    הסוג שהיה לו.
+ * 3. `setColumns` על המקטעים שבתוך הבחירה.
+ *
+ * **ביטול:** שני המעברים נכנסים לקבוצת `history` אחת. `setBreakType`
+ * ו-`setColumns` נזרקים בתוך קבוצה („cannot run inside an active history
+ * group”), ולכן הם רצים אחריה. Ctrl+Z מבטל אותם בצעדים נפרדים, כמו היום
+ * בשינוי עמודות במסמך שיש בו כמה מקטעים.
+ */
+export async function applyColumnsToSelection(host: PageSetupTarget, count: number): Promise<CommandOutcome> {
+  const doc = (host as PageSetupHost | null | undefined)?.activeEditor?.doc;
+  const create = doc?.create?.sectionBreak;
+  const list = doc?.sections?.list;
+  if (!doc || !create || !list || !Number.isInteger(count) || count < 1) return applyColumns(host, count);
+
+  const failedAction = columnsFailure(count);
+  let span: SelectedSpan | null;
+  let before: readonly SectionItem[];
+  try {
+    span = await selectedSpan(doc);
+    if (!span) return applyColumns(host, count);
+    before = (await list())?.items ?? [];
+  } catch (error) {
+    const reason = (error as { code?: string } | null)?.code === 'unsupported-selection' ? 'unsupported-selection' : 'threw';
+    return { ok: false, message: thrownText(failedAction, error), reason };
+  }
+
+  // הגבולות הקיימים, עם הסוג של המקטע שמתחיל בכל אחד.
+  const originalStarts = new Map<number, SectionBreakType | null>();
+  for (const section of before) {
+    const start = section.range?.startParagraphIndex;
+    if (start !== undefined) originalStarts.set(start, section.breakType ?? null);
+  }
+
+  const { first, last, firstId, lastId, bodyLast } = span;
+  const at = (kind: 'before' | 'after', nodeId: string) => ({
+    at: { kind, target: { kind: 'block' as const, nodeType: 'paragraph' as const, nodeId } },
+    breakType: 'continuous' as const,
+    representation: 'attachToPreviousParagraph' as const,
+  });
+  const breaks = [
+    first > 0 && !originalStarts.has(first) ? at('before', firstId) : null,
+    last < bodyLast && !originalStarts.has(last + 1) ? at('after', lastId) : null,
+  ].filter((input) => input !== null);
+
+  if (breaks.length > 0) {
+    const group = doc.history?.beginGroup?.();
+    try {
+      for (const input of breaks) {
+        const receipt = await create(input);
+        if (receipt?.success === false) {
+          return { ok: false, message: receiptFailureText(failedAction, receipt), reason: receipt.failure?.code };
+        }
+      }
+    } catch (error) {
+      return { ok: false, message: thrownText(failedAction, error), reason: 'threw' };
+    } finally {
+      if (group) doc.history?.endGroup?.({ groupId: group.groupId });
+      invalidateDocumentReads(doc);
+    }
+
+    const fixedTypes = await applyToSections(
+      host,
+      failedAction,
+      (sections) => {
+        const setBreakType = sections.setBreakType;
+        if (!setBreakType) return null;
+        return (section, target) => {
+          const start = section.range?.startParagraphIndex ?? -1;
+          const wanted = originalStarts.has(start) ? (originalStarts.get(start) ?? 'nextPage') : 'continuous';
+          return setBreakType({ target, breakType: wanted });
+        };
+      },
+      {
+        // המקטע הראשון: הסוג שלו אינו משפיע על דבר. השאר — רק מי שהסוג שלו שגוי.
+        only: (section) => {
+          const start = section.range?.startParagraphIndex;
+          if (start === undefined || start === 0) return false;
+          const wanted = originalStarts.has(start) ? (originalStarts.get(start) ?? 'nextPage') : 'continuous';
+          return (section.breakType ?? 'nextPage') !== wanted;
+        },
+      },
+    );
+    // „לא נמצא מקטע” כאן = אין מה לתקן.
+    if (!fixedTypes.ok && fixedTypes.reason !== 'target-unresolved') return fixedTypes;
+  }
+
+  return applyToSections(host, failedAction, pickSetColumns(count), {
+    only: (section, all) => {
+      const start = section.range?.startParagraphIndex;
+      const end = sectionEnd(section, all, bodyLast);
+      return start !== undefined && end !== undefined && start <= last && end >= first;
     },
-  );
+  });
 }
 
 /* ------------------------------------------------------------------ */

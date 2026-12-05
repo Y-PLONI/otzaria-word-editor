@@ -97,3 +97,11 @@ describe('postflightDocx — הטקסט שנכתב בתוסף יוצא כעבר�
     expect(await postflightDocx(pack(WORD_STYLES, body(run('hello'))))).toBeNull();
   });
 });
+
+describe('postflightDocx — w:code של הנייר מתאים למידות', () => {
+  it('Letter עם הקוד של A4 (superdoc 2.30+ אינו כותב paperSize) יוצא עם קוד 1', async () => {
+    const document = `<w:document ${W}><w:body><w:p/><w:sectPr><w:pgSz w:w="12240" w:h="15840" w:code="9"/></w:sectPr></w:body></w:document>`;
+    const out = (await postflightDocx(pack(WORD_STYLES, document)))!;
+    expect(await part(out, 'word/document.xml')).toContain('<w:pgSz w:w="12240" w:h="15840" w:code="1"/>');
+  });
+});

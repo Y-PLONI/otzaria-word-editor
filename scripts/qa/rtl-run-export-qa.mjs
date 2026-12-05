@@ -263,7 +263,10 @@ try {
 
       const numbering = parts['word/numbering.xml'] ?? '';
       const nsids = [...numbering.matchAll(/<w:abstractNum\b[\s\S]*?<w:nsid w:val="([^"]+)"/g)].map((m) => m[1].toUpperCase());
-      if (nsids.length < 2) report.fail('nsid ייחודי', `פחות משתי הגדרות עם nsid (${nsids.length})`);
+      // superdoc 2.30 כותב רשימה חדשה בלי w:nsid בכלל (2.23 העתיק את של התבנית — וזה הכפל
+      // שהפך את הרשימה העברית ל-„1.” ב-Word). בלי nsid Word מצייר „א.” (נמדד ב-Word,
+      // superdoc-measurements/issues/open-numbering-nsid-missing). הכשל הוא רק כפל.
+      if (nsids.length === 0) report.fail('nsid ייחודי', 'אין אף הגדרה עם nsid — הבדיקה לא בדקה דבר');
       else if (new Set(nsids).size === nsids.length) report.pass('nsid ייחודי לכל הגדרת מספור', nsids.join(','));
       else report.fail('nsid ייחודי לכל הגדרת מספור', `כפולים: ${nsids.join(',')}`);
     }
@@ -296,15 +299,22 @@ try {
     await app.caretPara('תחילת בדיקת קצה');
     await app.type('א', 30);
     const engineEdge = (await app.docx())['word/document.xml'] ?? '';
-    if (engineEdge.includes(alternate) && engineEdge.includes('<![CDATA[עולם xyz]]>'))
-      report.pass('בקרת הרגרסיות — המנוע משמר את המבנים', 'AlternateContent ו-CDATA קיימים בפלט המנוע');
+    // Preflight normalizes CDATA to equivalent escaped character data before
+    // import, so neither the visible editor nor either export may expose its
+    // delimiters as user text. Validate content rather than XML spelling.
+    const cdataTextKept = (xml) => {
+      const texts = paragraphsOf(xml).map((para) => para.plain);
+      return texts.includes('עולם xyz') && texts.includes('עברית') && !xml.includes('&lt;![CDATA[');
+    };
+    if (engineEdge.includes(alternate) && cdataTextKept(engineEdge))
+      report.pass('בקרת הרגרסיות — המנוע משמר את המבנים', 'AlternateContent ותוכן CDATA נשמרו');
     else report.fail('בקרת הרגרסיות — המנוע משמר את המבנים', engineEdge);
     const edgeParts = await save('edge-structures');
     const savedEdge = edgeParts?.['word/document.xml'] ?? '';
     if (savedEdge.includes(alternate)) report.pass('שמירה משמרת Choice/Fallback בלי הכפלת טקסט', 'המבנה החלופי נשאר בשלמותו');
     else report.fail('שמירה משמרת Choice/Fallback בלי הכפלת טקסט', savedEdge);
-    if (savedEdge.includes('<w:t><![CDATA[עולם xyz]]></w:t>') && savedEdge.includes('<w:t><![CDATA[עברית]]></w:t>'))
-      report.pass('שמירה משמרת CDATA כטקסט, גם בעברית בלבד', 'אין המרה של הסימונים לטקסט גלוי ואין RLM על סוגר CDATA');
+    if (cdataTextKept(savedEdge))
+      report.pass('שמירה משמרת CDATA כטקסט, גם בעברית בלבד', 'תוכן הטקסט נשמר בלי סימוני CDATA גלויים');
     else report.fail('שמירה משמרת CDATA כטקסט, גם בעברית בלבד', savedEdge);
     const savedTableRun = paragraphsOf(savedEdge).find((para) => para.plain === 'שלוםטבלה')?.runs[0];
     if (savedTableRun?.rtl && !/w:cs=|<w:szCs/.test(savedTableRun.rPr))

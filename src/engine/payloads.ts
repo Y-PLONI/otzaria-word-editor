@@ -298,17 +298,13 @@ export function parseFontSizeInput(text: string): number | null {
 /* ------------------------------------------------------------------ */
 
 /**
- * **`create.image` מטמיע בייטים ואינו מפנה ל-URL.** נמדד במימוש
- * (`@superdoc/docx-engine`, שני המשפטים הראשונים ב-`create.image`):
+ * **`create.image` מטמיע בייטים ואינו מפנה ל-URL.** נמדד על SuperDoc נקי
+ * (superdoc-measurements/issues/contract-create-image-src; נעול ב-
+ * tests/contract/create-image-src.test.ts): ב-2.30 URL מכל סוג נדחה
+ * ("image source unreadable"), png/jpeg/webp מתקבלים ו-`image/jpg` נדחה. ב-2.23
+ * השער היה ביטוי רגולרי שדרש data URI, ו-webp נדחה.
  *
- *     const parsed = /^data:([^;,]+);base64,(.*)$/i.exec(input.src);
- *     if (!parsed) return failure('INVALID_INPUT',
- *       'create.image currently requires a base64 data URI.');
- *     ...
- *     if (parsed.format === 'webp') return failure('INVALID_INPUT',
- *       'create.image currently requires PNG or JPEG input.');
- *
- * ואחריהם הבייטים שנפרסו נכתבים ל-`/word/media/imageN.<ext>` ונרשמים ב-rels.
+ * הבייטים שנפרסו נכתבים ל-`/word/media/imageN.<ext>` ונרשמים ב-rels.
  *
  * למה זו נקודת אובדן נתונים, ולא פרט מימוש: בורר הקבצים של אוצריא מחזיר `url`
  * של שרת ה-loopback, והפורט שלו משתנה בכל הפעלה. URL כזה נדחה כאן **סגור** —
@@ -324,8 +320,8 @@ export const EMBEDDABLE_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg'] as const;
 
 /**
  * הסיומות שהבורר מציע. **צרה בכוונה** מול הרשימה הרחבה שאפשר היה לתת:
- * `webp` נפרס אך נדחה במפורש ב-`create.image`, ו-`gif`, `bmp`, `svg` ו-`tiff`
- * אינם מגיעים לפרסר בכלל (המסלול היחיד הוא png/jpeg/webp). סיומת שהמנוע ידחה
+ * `webp` התקבל רק מ-2.30 (נמדד; ב-2.23 נדחה), ו-`gif`, `bmp`, `svg` ו-`tiff`
+ * לא נמדדו כמתקבלים. סיומת שהמנוע ידחה
  * אחרי שהמשתמש בחר קובץ היא כפתור שנראה עובד — בדיוק מה שנמנע כאן.
  */
 export const EMBEDDABLE_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg'] as const;
@@ -349,8 +345,8 @@ export function imageMimeForFileName(name: string): (typeof EMBEDDABLE_IMAGE_MIM
  * `create.image` יחזיר `INVALID_INPUT` עם הודעה באנגלית. עדיף לעצור כאן ולהציג
  * הסבר בעברית.
  *
- * `image/jpg` אינו ברשימה למרות שהמנוע מקבל גם אותו: אנחנו אלה שבונים את
- * ה-data URI, ואין סיבה לייצר שתי צורות לאותו פורמט.
+ * `image/jpg` אינו ברשימה: 2.30 דוחה אותו ("unsupported image type"), ואנחנו
+ * ממילא בונים את ה-data URI בעצמנו כ-`image/jpeg`.
  */
 const EMBEDDABLE_IMAGE_SRC = /^data:(?:image\/png|image\/jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 

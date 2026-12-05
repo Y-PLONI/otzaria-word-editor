@@ -108,6 +108,7 @@ import {
   type ZipEntry,
 } from './docx-parts';
 import { mergeFragmentedRuns } from './docx-run-merge';
+import { normalizeCdata } from './docx-cdata';
 import { readDocumentVba, type DocumentVba } from './vba-import';
 
 /** החלק שבו יושבות הגדרות המסמך. */
@@ -380,6 +381,12 @@ interface PartRepair {
  * שגויה אלא של מחיר: ראו engine/docx-run-merge.ts.
  */
 const REPAIRS: PartRepair[] = [
+  {
+    matches: (name) => CONTENT_PARTS.test(name),
+    repair: normalizeCdata,
+    note: (name) => `${name}: CDATA הומר לטקסט XML שקול כדי לשמר את תוכנו בייבוא ובשמירה`,
+    notice: null,
+  },
   {
     // ללא תלות ברישיות, כמו `CONTENT_PARTS`. שני התיקונים ניגשים לאותו
     // ארכיון, ו„`Word/Settings.xml` מקבל אחד ולא את השני” הוא חוסר עקביות

@@ -217,7 +217,7 @@ async function openFixture() {
 const caretRect = () =>
   app
     .js(`(function(){
-      var el = document.querySelector('.sd-v2-local-selection-caret');
+      var el = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null);
       if (!el) return JSON.stringify({x:null});
       var r = el.getBoundingClientRect();
       return JSON.stringify({ x: Math.round(r.left*10)/10, y: Math.round(r.top*10)/10 });

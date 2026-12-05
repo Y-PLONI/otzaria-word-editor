@@ -44,14 +44,23 @@ function readControllerChunk(): string {
   return readFileSync(join(CHUNKS_DIR, file), 'utf8');
 }
 
-const CHUNK = readControllerChunk();
+/** superdoc 2.37: הקטלוג והקבועים עברו ל-`command-results-*.es.js`, שה-controller מייבא. */
+const COMMAND_RESULTS = readdirSync(CHUNKS_DIR).find((name) => /^command-results-.*\.es\.js$/.test(name));
+const CHUNK = [readControllerChunk(), COMMAND_RESULTS ? readFileSync(join(CHUNKS_DIR, COMMAND_RESULTS), 'utf8') : ''].join('\n');
+
+const ALL_CHUNKS = readdirSync(CHUNKS_DIR)
+  .filter((name) => name.endsWith('.es.js'))
+  .map((name) => readFileSync(join(CHUNKS_DIR, name), 'utf8'))
+  .join('\n');
 
 /**
  * פונקציה ברמת המודול. `}` בתחילת שורה הוא סוף הפונקציה — מה שהופך את החילוץ
  * לחד-משמעי בלי מנתח JS.
  */
 function extractModuleFunction(name: string): string {
-  const match = CHUNK.match(new RegExp(String.raw`^function ${name}\([\s\S]*?\n\}`, 'm'));
+  // superdoc 2.30: עזרים כמו `isObjectRecord` מיובאים מ-chunk שכן, ונחלצים משם.
+  const pattern = new RegExp(String.raw`^function ${name}\([\s\S]*?\n\}`, 'm');
+  const match = CHUNK.match(pattern) ?? ALL_CHUNKS.match(pattern);
   if (!match) {
     throw new Error(`הפונקציה ${name} לא נמצאה ב-chunk — חוזה הקישור של superdoc השתנה`);
   }
@@ -98,7 +107,11 @@ const CONTROLLER_FUNCTIONS = [
 ] as const;
 
 const MODULE_FUNCTIONS = [
-  'isLooseObject',
+  // superdoc 2.30: isLooseObject הוחלף ב-readRecord/readRecordList.
+  'isObjectRecord',
+  'isPlainObject',
+  'readRecord',
+  'readRecordList',
   'textAddressesFromTarget',
   'collapsedTextAddressFromTarget',
 ] as const;

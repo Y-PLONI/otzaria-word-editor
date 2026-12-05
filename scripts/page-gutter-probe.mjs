@@ -112,7 +112,7 @@ const FILL = `(async () => {
  * „המרווח מתחת” היה יוצא מאות פיקסלים ולא מה שנצבע.
  */
 const MEASURE = `(() => {
-  const wrapper = document.querySelector('.presentation-editor');
+  const wrapper = (document.querySelector('.presentation-editor') ?? document.querySelector('.ts-zoom-box'));
   if (!wrapper) return null;
   const pages = Array.from(document.querySelectorAll('.superdoc-page'))
     .map((page) => ({ index: Number(page.dataset.pageIndex), box: page.getBoundingClientRect() }))
@@ -129,13 +129,14 @@ const MEASURE = `(() => {
     above: pages[0].box.top - box.top,
     below: box.bottom - pages[pages.length - 1].box.bottom,
     gaps,
-    zoom: Number.parseFloat(getComputedStyle(wrapper).transform.replace('matrix(', '')) || 1,
+    // 2.30: ה-scale על ts-root שבתוך ts-zoom-box; ב-2.23 על המיכל עצמו.
+    zoom: Number.parseFloat(getComputedStyle(document.querySelector('.ts-root') ?? wrapper).transform.replace('matrix(', '')) || 1,
   };
 })()`;
 
 /** הריפוד המחושב במדיית ההדפסה. `padding-block` נקרא בשני קצותיו. */
 const PRINT_PADDING = `(() => {
-  const wrapper = document.querySelector('.presentation-editor');
+  const wrapper = (document.querySelector('.presentation-editor') ?? document.querySelector('.ts-zoom-box'));
   if (!wrapper) return null;
   const style = getComputedStyle(wrapper);
   return { top: style.paddingTop, bottom: style.paddingBottom };

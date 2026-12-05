@@ -218,7 +218,9 @@ export async function applyHebrewDocumentDefaults(
         direction: 'rtl',
         alignmentPolicy: 'preserve',
       });
-      if (receipt?.success === false) {
+      // superdoc 2.30: פסקה שכבר מימין לשמאל (המסמך הריק נושא w:bidi בפסקה
+      // הראשונה) מחזירה NO_OP במקום הצלחה עם changed=false. הערך במקומו.
+      if (receipt?.success === false && receipt.failure?.code !== 'NO_OP') {
         report.failures.push(failureText('כיווניות הפסקה הראשונה נכשלה', receipt));
       } else {
         report.applied.push('paragraph');
@@ -286,7 +288,13 @@ export async function verifyHebrewDocumentDefaults(superdoc: SuperDoc | Defaults
   if (!a4) return false;
   try {
     const first = (await list())?.items?.[0];
-    if (!first || first.sectionDirection !== 'rtl') return false;
+    if (!first) return false;
+    // superdoc 2.30: `sections.list` אינו מחזיר עוד `sectionDirection` (גם לא
+    // `columns`/`lineNumbering`/`pageBorders`), אף שהטיפוס מצהיר עליו והכתיבה
+    // עובדת — דווח ב-superdoc/docx-editor#4139. שדה **חסר** אינו „ltr”: התבנית
+    // שלנו נושאת `w:bidi` במקטע (blank-document.ts), ולכן רק ערך אחר מפורש פוסל.
+    // אחרת כל מסמך חדש נכתב מחדש אחרי ה-reset ונפתח „שונה”.
+    if (first.sectionDirection !== undefined && first.sectionDirection !== 'rtl') return false;
     const width = first.pageSetup?.width;
     const height = first.pageSetup?.height;
     if (typeof width !== 'number' || typeof height !== 'number') return false;

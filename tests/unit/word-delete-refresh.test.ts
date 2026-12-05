@@ -229,6 +229,80 @@ describe('installWordDeleteRefresh', () => {
     handle.dispose();
   });
 
+  describe('superdoc 2.30: העיצוב נכתב שוב, דרך null, כשהמחיקה הזיזה את הסמן', () => {
+    function setup() {
+      const host = document.createElement('div');
+      let at = caret;
+      const writes: unknown[] = [];
+      const superdoc: WordDeleteHost = {
+        activeEditor: {
+          host: {
+            readLiveSelectionSyncSnapshot: () => ({ selectionTarget: at }) as never,
+            getPendingInlineFormat: () => ({ bold: true }),
+            setPendingInlineFormat: (_k: string, v: unknown) => {
+              writes.push(v);
+            },
+          },
+          authoring: { setSelectionTarget: () => Promise.resolve({ ok: true }) },
+        },
+      };
+      const handle = installWordDeleteRefresh({ host, superdoc });
+      const engineDeletes = () => {
+        const moved = { kind: 'text', blockId: 'p1', offset: 9, story: STORY };
+        at = { ...caret, start: moved, end: moved };
+      };
+      const press = (init: KeyboardEventInit) => host.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, ...init }));
+      return { host, handle, engineDeletes, press, writes };
+    }
+
+    it('אחרי שהסמן זז: null ואז הערך', () => {
+      vi.useFakeTimers();
+      try {
+        const t = setup();
+        t.press({ key: 'Backspace', ctrlKey: true });
+        expect(t.writes).toEqual([true]); // השחזור המיידי
+        vi.advanceTimersByTime(40);
+        expect(t.writes).toEqual([true]); // הסמן עוד לא זז
+        t.engineDeletes();
+        vi.advanceTimersByTime(40);
+        expect(t.writes).toEqual([true, null, true]);
+        t.handle.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('מקש אחר או לחיצה לפני שהסמן זז — מבטלים', () => {
+      vi.useFakeTimers();
+      try {
+        const t = setup();
+        t.press({ key: 'Backspace', ctrlKey: true });
+        t.press({ key: 'ArrowLeft' });
+        t.engineDeletes();
+        vi.advanceTimersByTime(40);
+        expect(t.writes).toEqual([true]);
+        t.handle.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('Ctrl שמשתחרר/נלחץ לבדו אינו מבטל', () => {
+      vi.useFakeTimers();
+      try {
+        const t = setup();
+        t.press({ key: 'Backspace', ctrlKey: true });
+        t.press({ key: 'Control', ctrlKey: true });
+        t.engineDeletes();
+        vi.advanceTimersByTime(40);
+        expect(t.writes).toEqual([true, null, true]);
+        t.handle.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it('בלי עיצוב ממתין — אינו כותב עיצוב', () => {
     const host = document.createElement('div');
     const setPendingInlineFormat = vi.fn();

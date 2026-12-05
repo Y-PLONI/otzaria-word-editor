@@ -22,6 +22,11 @@ describe('identity-mapped paragraph marks', () => {
     expect(buildMappedPilcrowMarks([block('p', 'beginning ending')], [end('p', 'beginning', true)])).toEqual([]);
     expect(buildMappedPilcrowMarks([block('p', 'beginning ending')], [end('p', 'ending', false)])).toEqual([]);
   });
+  it('ignores spaces the painter dropped (superdoc 2.33: a wrap-point space has zero width)', () => {
+    expect(buildMappedPilcrowMarks([block('p', 'one two three')], [end('p', 'one twothree')])).toHaveLength(1);
+    expect(buildMappedPilcrowMarks([block('p', 'one two three')], [end('p', 'twothree', true)])).toHaveLength(1);
+    expect(buildMappedPilcrowMarks([block('p', 'one two three')], [end('p', 'one two four')])).toEqual([]);
+  });
   it('rejects stale text, duplicate endings, headings, and missing empty placeholders', () => {
     expect(buildMappedPilcrowMarks([block('p', 'edited')], [end('p', 'old')])).toEqual([]);
     expect(buildMappedPilcrowMarks([block('p')], [end('p'), end('p')])).toEqual([]);

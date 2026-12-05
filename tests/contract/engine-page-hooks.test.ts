@@ -100,10 +100,12 @@ describe('המדידה של השוליים האפקטיביים', () => {
     expect(bundle).toContain('marginBottomPx');
   });
 
-  it('הרצפה עצמה עדיין בקוד — `headerDistance + גובה הכותרת`', () => {
-    // התיעוד של מנוע הפריסה מנסח את זה כ-`Math.max(top, headerDistance + h)`,
-    // וזה השם שנושא את התוצאה. בלעדיו אין למי להתאים את החסם.
-    expect(bundle).toContain('pendingTopMargin');
-    expect(bundle).toContain('activeHeaderDistance');
+  it('מלבני הכותרת/התחתית עדיין נחשפים — מהם נגזרת הרצפה מ-2.30', () => {
+    // ב-2.30 `pageMetrics` מדווח את השוליים המוצהרים בלבד, והרצפה
+    // (`max(top, headerDistance + גובה הכותרת)`) נגזרת מ-`pageFurniture.getSnapshot()`
+    // — ראו readEffectiveMargins. נמדד על SuperDoc נקי:
+    // superdoc-measurements/issues/contract-effective-top-margin.
+    expect(superdocBundle).toContain('pageFurniture');
+    expect(bundle).toContain('heightPx');
   });
 });

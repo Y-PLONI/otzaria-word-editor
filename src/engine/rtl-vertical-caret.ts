@@ -88,7 +88,7 @@
  */
 
 import {
-  CARET_SELECTOR,
+  visibleCaretRect,
   atDocumentEdge,
   blockIdOf,
   blockStart,
@@ -382,8 +382,17 @@ export function installRtlVerticalArrows({
       passToEngine();
       return;
     }
+    /* superdoc 2.33: התצלום מחזיר גם בחירה פתוחה — ומסודרת, בלי כיוון (נמדד:
+       Shift+Home מ-10 נותן start=0 end=10, והראש הוא 0). עד 2.30 הוא החזיר
+       `selectionTarget: null` לכל בחירה פתוחה, וכל הקוד כאן בנוי על כך ש-`end`
+       הוא הראש. בחירה פתוחה שאיננו מחזיקים נשארת לכן למנוע, כמו קודם. */
+    const tail = selection?.start;
+    if (tail && (tail.kind !== 'text' || tail.blockId !== head.blockId || tail.offset !== head.offset)) {
+      passToEngine();
+      return;
+    }
 
-    const caretRect = host.querySelector(CARET_SELECTOR)?.getBoundingClientRect();
+    const caretRect = visibleCaretRect(host);
     if (!caretRect) {
       passToEngine();
       return;
@@ -476,7 +485,13 @@ export function installRtlVerticalArrows({
        * הריצות שבה. בשורה עברית, `lineExtent` בודק אם עמודת המטרה בפנים — ואז
        * גם היא נמסרת. זה זול מ-`readLineChars`: מלבן אחד לכל ריצה ולא לכל גרפמה.
        */
-      if (!owns && goalInside(extent, goal)) {
+      /*
+       * superdoc 2.33: גם עמודה **בתוך** השורה כבר אינה נוחתת נכון אצל המנוע
+       * (נמדד בשער `rtl-vertical-caret-qa`: פסקה עברית גולשת, עמודה ב-50% —
+       * המנוע נחת ב-959.2 במקום 752.4, וב-95% ב-1043.4 במקום 1015). בשורה עברית
+       * החישוב לכן תמיד שלנו; המסירה נשארת לשורה לטינית, שלמעלה.
+       */
+      if (!owns && !targetRtl && goalInside(extent, goal)) {
         passToEngine();
         return;
       }

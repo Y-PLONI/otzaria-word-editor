@@ -11,8 +11,9 @@ const weight=()=>app.js(`getComputedStyle(document.querySelector('.editor-stack 
 const revision=()=>ask('window.__qa.doc().info({}).then(x=>x.revision)');
 const create=async(xml,edit)=>ask(`__styleLive.applyLiveStyleEdit(window.__qa.sd(),${JSON.stringify(xml)},${JSON.stringify(edit)},${JSON.stringify(await revision())})`);
 await app.caretPara('',{verifyMs:10000});await app.type('בדיקת הדגשה',30);
-let files=await app.docx();const base=await create(files['word/styles.xml'],{kind:'create',name:'BoldBase',type:'paragraph',basedOn:'Normal',next:null,format:{bold:true}});assert.equal(base.outcome.ok,true);
-const appliedBase=await ask(`window.__qa.ui().commands.executeAsync('linked-style',{style:${JSON.stringify(base.id)}})`);assert.ok(appliedBase===true||appliedBase.success===true);await sleep(1000);
+const selBefore=await ask('JSON.stringify(window.__qa.ui().selection.getSnapshot().selectionTarget)');let files=await app.docx();const base=await create(files['word/styles.xml'],{kind:'create',name:'BoldBase',type:'paragraph',basedOn:'Normal',next:null,format:{bold:true}});assert.equal(base.outcome.ok,true);
+// superdoc 2.30 (#4152): אחרי templates.apply הבחירה של ה-UI מתה עד שנכתבת שוב — כמו ב-App.vue.
+await ask('Promise.resolve(window.__qa.ui().selection.apply('+selBefore+')).then(()=>1)');const appliedBase=await ask(`window.__qa.ui().commands.executeAsync('linked-style',{style:${JSON.stringify(base.id)}})`);assert.ok(appliedBase===true||appliedBase.success===true);await sleep(1000);
 console.log('Base',base.id,'weight',await weight());assert.equal(await weight(),'700');
 files=await app.docx();const beforeRevision=await revision();const beforeHistory=await ask('window.__qa.doc().history.get()');const beforeText=await ask('window.__qa.doc().getText({})');
 const derived=await create(files['word/styles.xml'],{kind:'create',name:'BoldDerived',type:'paragraph',basedOn:base.id,next:null,format:{bold:false}});

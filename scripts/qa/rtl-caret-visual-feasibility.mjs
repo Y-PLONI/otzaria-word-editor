@@ -173,13 +173,28 @@ const HELPER = `window.__vf = (function () {
     return (oe && oe.superdoc && oe.superdoc.activeEditor) || null;
   }
 
+  /* superdoc 2.30+: הטווח אינו על השורה/ה-fragment אלא על נושאי הטקסט שבתוכם —
+     אותו חישוב כמו carriedRange ב-src/engine/painted-lines.ts. */
+  function pmOf(el, end) {
+    var raw = el.getAttribute(end ? 'data-pm-end' : 'data-pm-start');
+    if (raw !== null) return Number(raw);
+    var best = NaN;
+    var carriers = el.querySelectorAll('.superdoc-text-run, .superdoc-tab, .superdoc-empty-run');
+    for (var i = 0; i < carriers.length; i++) {
+      var v = Number(carriers[i].getAttribute(end ? 'data-pm-end' : 'data-pm-start'));
+      if (!isFinite(v) || carriers[i].getAttribute(end ? 'data-pm-end' : 'data-pm-start') === null) continue;
+      if (!isFinite(best) || (end ? v > best : v < best)) best = v;
+    }
+    return best;
+  }
+
   function fragmentOf(blockId, caretOffset) {
-    var frags = document.querySelectorAll('[data-source-node-id][data-pm-start]');
+    var frags = document.querySelectorAll('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');
     for (var i = 0; i < frags.length; i++) {
       var f = frags[i];
       if (f.getAttribute('data-source-node-id') !== blockId) continue;
-      var base = Number(f.getAttribute('data-pm-start'));
-      var end = Number(f.getAttribute('data-pm-end'));
+      var base = pmOf(f, false);
+      var end = pmOf(f, true);
       if (!isFinite(base)) continue;
       var pm = base + caretOffset;
       if (isFinite(end) && (pm < base || pm > end)) continue;
@@ -191,8 +206,8 @@ const HELPER = `window.__vf = (function () {
   function lineOf(frag, pm) {
     var kids = frag.el.children;
     for (var i = 0; i < kids.length; i++) {
-      var s = Number(kids[i].getAttribute('data-pm-start'));
-      var e = Number(kids[i].getAttribute('data-pm-end'));
+      var s = pmOf(kids[i], false);
+      var e = pmOf(kids[i], true);
       if (isFinite(s) && isFinite(e) && pm >= s && pm <= e) {
         return { el: kids[i], pmStart: s, pmEnd: e, index: i, dir: kids[i].getAttribute('dir') };
       }
@@ -249,8 +264,8 @@ const HELPER = `window.__vf = (function () {
       for (var i = 0; i < frag.el.children.length; i++) {
         var k = frag.el.children[i];
         lines.push({
-          pmStart: Number(k.getAttribute('data-pm-start')),
-          pmEnd: Number(k.getAttribute('data-pm-end')),
+          pmStart: pmOf(k, false),
+          pmEnd: pmOf(k, true),
           dir: k.getAttribute('dir'),
           tag: k.tagName,
           cls: String(k.className).slice(0, 40),
@@ -359,7 +374,7 @@ const HELPER = `window.__vf = (function () {
       var ed = editor();
       var snap = ed && ed.host && ed.host.readLiveSelectionSyncSnapshot && ed.host.readLiveSelectionSyncSnapshot();
       var end = snap && snap.selectionTarget && snap.selectionTarget.end;
-      var el = document.querySelector('.sd-v2-local-selection-caret');
+      var el = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null);
       var r = el ? el.getBoundingClientRect() : null;
       return JSON.stringify({
         off: end ? end.offset : null,
@@ -401,7 +416,7 @@ const HELPER = `window.__vf = (function () {
           continue;
         }
         await new Promise(function (r) { setTimeout(r, settleMs || 80); });
-        var el = document.querySelector('.sd-v2-local-selection-caret');
+        var el = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null);
         var r2 = el ? el.getBoundingClientRect() : null;
         out.push({ name: v.name, x: r2 ? Math.round(r2.left * 10) / 10 : null });
       }
@@ -435,7 +450,7 @@ const HELPER = `window.__vf = (function () {
           continue;
         }
         await new Promise(function (r) { setTimeout(r, settleMs || 60); });
-        var el = document.querySelector('.sd-v2-local-selection-caret');
+        var el = (Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null);
         var r2 = el ? el.getBoundingClientRect() : null;
         out.push({ off: o, x: r2 ? Math.round(r2.left * 10) / 10 : null, y: r2 ? Math.round(r2.top * 10) / 10 : null });
       }

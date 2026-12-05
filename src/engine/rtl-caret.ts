@@ -203,7 +203,7 @@
  */
 
 import {
-  CARET_SELECTOR,
+  visibleCaretRect,
   atDocumentEdge,
   blockIdOf,
   blockStart,
@@ -403,6 +403,11 @@ const middleOf = (el: Element): number => {
   return (rect.top + rect.bottom) / 2;
 };
 
+const sameTextPoint = (
+  a: TextPoint | null | undefined,
+  b: TextPoint & { blockId: string; offset: number },
+): boolean => isTextPoint(a) && a.blockId === b.blockId && a.offset === b.offset;
+
 const isTextPoint = (
   point: TextPoint | null | undefined,
 ): point is TextPoint & { blockId: string; offset: number } =>
@@ -468,6 +473,16 @@ export function findTarget(
     if (!current) return null;
     // הכתובת נשמרת, הקואורדינטה נמדדת מחדש באותה סריקת תווים של ההקשה.
     caretX = current.x;
+  } else if (chars) {
+    /*
+     * להיסט שאינו תפר יש מקום אחד בשורה, והוא נקודת המוצא — לא הסמן המצויר.
+     * נמדד ב-superdoc 2.33: ריצה של רווח בודד בין שתי ריצות לטיניות (alfa B,
+     * רווח, beta I) בשורה עברית — המנוע צייר את הסמן בהיסט 4 בקצה **הימני**
+     * של הרווח (982.16) ולא בקצה השמאלי (977.70), כאילו הריצה עברית, וההליכה
+     * מה-x הזה דילגה מ-4 ל-6. בתפר אין חריץ להיסט, והסמן המצויר נשאר המקור.
+     */
+    const current = slots.find((slot) => slot.pm === caretPm);
+    if (current) caretX = current.x;
   }
   const inside = visualTarget(slots, caretX, toRight);
   if (inside) return { fragment, line, slot: inside };
@@ -527,6 +542,22 @@ export function installRtlVisualArrows({ host, superdoc }: RtlCaretOptions): Rtl
   if (!host) return { dispose() {} };
 
   let held: HeldSelection | null = null;
+  /**
+   * הסמן המכווץ האחרון לפני פעולה שעשויה לפתוח בחירה (Shift, Shift+לחיצה):
+   * העוגן של הטווח שייווצר. בלעדיו אין דרך לדעת את כיוון הבחירה — ראו
+   * „superdoc 2.33” ב-onKeyDown. `null` אחרי Ctrl+A ולחיצה רגילה.
+   */
+  let lastCaret: { blockId: string; offset: number } | null = null;
+  const rememberCaret = (): void => {
+    const editor = superdoc?.activeEditor;
+    const read = editor?.host?.readLiveSelectionSyncSnapshot;
+    if (typeof read !== 'function') return;
+    const selection = read.call(editor?.host)?.selectionTarget;
+    const end = selection?.end;
+    if (!isTextPoint(end)) return;
+    if (selection?.start && !sameTextPoint(selection.start, end)) return;
+    lastCaret = { blockId: end.blockId, offset: end.offset };
+  };
   let pressedAt: { x: number; y: number; pointerId: number } | null = null;
   /** כל „שכחה” מבטלת קריאה שבדרך: התשובה שלה מתארת בחירה שכבר אינה. */
   let generation = 0;
@@ -723,8 +754,39 @@ export function installRtlVisualArrows({ host, superdoc }: RtlCaretOptions): Rtl
 
     const head = selection.end;
     if (!isTextPoint(head)) return;
+    /*
+     * superdoc 2.33: התצלום מחזיר גם בחירה פתוחה — מסודרת, בלי כיוון (נמדד:
+     * Shift+Home מ-10 נותן start=0 end=10, והראש הוא 0). עד 2.30 הוא החזיר
+     * `selectionTarget: null` לכל בחירה פתוחה, וההקשה נשארה למנוע — שהיה אז
+     * חזותי בעברית נקייה. ב-2.33 החצים של המנוע **לוגיים** גם שם (נמדד בכלי
+     * המדידה הנקי, `issues/rtl-backward-selection-shift-arrow`: 0..5 עם ראש 0,
+     * Shift+← נשאר 0..5 ו-Shift+→ נותן 1..5), ולכן בשורה עברית הבחירה הזאת
+     * עוברת אלינו. את הראש משחזרים מהסמן המכווץ שלפני הפעולה (`lastCaret`).
+     */
+    if (selection.start && !sameTextPoint(selection.start, head)) {
+      const start = selection.start;
+      if (!isTextPoint(start)) return;
+      const backward = !!lastCaret && lastCaret.blockId === head.blockId && lastCaret.offset === head.offset
+        && !(lastCaret.blockId === start.blockId && lastCaret.offset === start.offset);
+      const anchorPoint = backward ? head : start;
+      const headPoint = backward ? start : head;
+      const headSpot = paintedSpot(host, headPoint.blockId, headPoint.offset, Number.NaN);
+      const anchorSpot = paintedSpot(host, anchorPoint.blockId, anchorPoint.offset, Number.NaN);
+      if (!headSpot || !anchorSpot || !headSpot.rtl) return;
+      const range: HeldSelection = {
+        anchor: anchorSpot,
+        head: headSpot,
+        story: selection.story ?? head.story,
+        coordinateSpace: selection.coordinateSpace,
+      };
+      if (stepHeld(range, toRight, extending)) {
+        swallow();
+        held = extending ? range : null;
+      }
+      return;
+    }
 
-    const caretRect = host.querySelector(CARET_SELECTOR)?.getBoundingClientRect();
+    const caretRect = visibleCaretRect(host);
     if (!caretRect) return;
     const caretY = (caretRect.top + caretRect.bottom) / 2;
 
@@ -807,9 +869,14 @@ export function installRtlVisualArrows({ host, superdoc }: RtlCaretOptions): Rtl
   /* על ה-`window` מאותה סיבה בדיוק כמו ב-`rtl-vertical-caret.ts`: כדי לא להיות
      תלויים בסדר ההתקנה, ומפני שגם מקש בדיאלוג ולחיצה ברצועה מזיזים בחירה. */
   const onAnyKeyDown = (event: KeyboardEvent): void => {
+    // `code` ולא `key`: בפריסה עברית Ctrl+A מגיע עם key=„ש”.
+    if ((event.ctrlKey || event.metaKey) && event.code === 'KeyA') lastCaret = null;
+    else if (event.key === 'Shift' || event.shiftKey) rememberCaret();
     if (!isHorizontalArrow(event) && !MODIFIER_KEYS.has(event.key)) forget();
   };
   const onPointerDown = (event: PointerEvent): void => {
+    if (event.shiftKey) rememberCaret();
+    else lastCaret = null;
     forget();
     if (!host.contains(event.target as Node) || event.button !== 0 || event.isPrimary === false
       || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;

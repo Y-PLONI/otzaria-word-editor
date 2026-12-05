@@ -146,13 +146,14 @@
      ראו engine/print.ts) — אותו אלמנט שב-shell.css נקרא `.presentation-editor`
      — ובאותה ספציפיות בדיוק. שתי ההצהרות `important`, והמנצחת היא המאוחרת:
      main.ts טוען את print.css אחרי shell.css. */
-  .editor-stack__host .superdoc-layout {
+  .editor-stack__host .superdoc-layout,
+  .editor-stack__host .ts-zoom-box {
     padding-block: 0 !important;
   }
 
   /* המנוע כבר מסיר בעצמו במדיית print את המרווח, הגבול ומעבר העמוד של תיבת
-     העמוד — אבל הצל שלו הוא סגנון inline, וההצהרה שלו על כך אינה `important`
-     ולכן אינה מנצחת אותו. נמדד: הצל הופיע בפלט. */
+     העמוד — אבל ב-2.23 הצל שלו היה סגנון inline, וההצהרה שלו על כך אינה `important`
+     ולכן אינה מנצחת אותו. נמדד: הצל הופיע בפלט. ב-2.30 הוא בגיליון (נמדד); נשאר. */
   .superdoc-page {
     box-shadow: none !important;
   }

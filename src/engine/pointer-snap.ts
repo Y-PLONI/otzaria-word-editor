@@ -177,6 +177,8 @@ function applyPoint(event: MouseEvent, to: Point | null): void {
   if (bag[SNAPPED] === true) return;
   const pageDx = event.pageX - event.clientX;
   const pageDy = event.pageY - event.clientY;
+  const moveX = to.x - event.clientX;
+  const moveY = to.y - event.clientY;
   const define = (key: string, value: number): void => {
     Object.defineProperty(event, key, { value, configurable: true, enumerable: true });
   };
@@ -186,6 +188,9 @@ function applyPoint(event: MouseEvent, to: Point | null): void {
   define('y', to.y);
   define('pageX', to.x + pageDx);
   define('pageY', to.y + pageDy);
+  // ‏offsetX/Y נגזרים מאותה הזזה: יחסיים למטרה, ולכן ההפרש נשמר.
+  define('offsetX', event.offsetX + moveX);
+  define('offsetY', event.offsetY + moveY);
   // אירועי המצביע המאוחדים/החזויים של הדפדפן נושאים את הקואורדינטות
   // **המקוריות**, ומי שקורא אותם היה רואה נקודה אחרת מזו שעל האירוע. רשימה
   // ריקה היא תשובה חוקית לפי המפרט (כך מוחזר גם לאירוע לא-אמין), וכל קורא

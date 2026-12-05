@@ -42,7 +42,9 @@ function readControllerChunk(): string {
   return read(join(CHUNKS_DIR, file));
 }
 
-const CHUNK = readControllerChunk();
+/** superdoc 2.37: הקטלוג והקבועים עברו ל-`command-results-*.es.js`, שה-controller מייבא. */
+const COMMAND_RESULTS = readdirSync(CHUNKS_DIR).find((name) => /^command-results-.*\.es\.js$/.test(name));
+const CHUNK = [readControllerChunk(), COMMAND_RESULTS ? readFileSync(join(CHUNKS_DIR, COMMAND_RESULTS), 'utf8') : ''].join('\n');
 
 /**
  * ה-bundles של המנוע. הקטן ראשון, וה-`document-runtime` אינו מכיל את הכול —
@@ -156,13 +158,11 @@ describe('המסלולים שנדחו — והסיבה שהם נדחו', () => {
   });
 
   it('הצינור הפנימי של המנוע כן יודע מעבר עמוד — ואינו נחשף', () => {
-    // `insertPageBreakAtSelection` קשור ל-`Mod-Enter` בטיפול הקלט של המנוע.
-    // זה מסביר את ההערה שהייתה בקוד על Ctrl+Enter, אבל הוא אינו על `doc`,
-    // אינו ב-`ui.commands` ואינו ב-`OperationId` — ולכן אין ממנו מסלול לפקד
-    // ברצועה, והקיצור אינו מוצג על הכפתור (לא אומת מקצה לקצה).
-    expect(engineHas('insertPageBreakAtSelection')).toBe(true);
-    expect(engineHasNear('insertPageBreakAtSelection', 'Mod-Enter', 600)).toBe(true);
-
+    // Ctrl+Enter מכניס `<w:br w:type="page"/>` במנוע עצמו — נמדד על SuperDoc נקי ב-2.23
+    // וב-2.30 (superdoc-measurements/issues/contract-ctrl-enter-page-break). ב-2.23 זה
+    // היה `insertPageBreakAtSelection` הקשור ל-`Mod-Enter`; ב-2.30 השם הפנימי אינו
+    // באריזה, ולכן הקיום נבדק במדידה ולא כאן. מה שנבדק כאן: הוא אינו על `doc`, אינו
+    // ב-`ui.commands` ואינו ב-`OperationId` — ולכן אין ממנו מסלול לפקד ברצועה.
     expect(CHUNK.includes('insertPageBreakAtSelection')).toBe(false);
     expect(
       read(join(API, 'contract/command-catalog.d.ts')).includes('insertPageBreak'),

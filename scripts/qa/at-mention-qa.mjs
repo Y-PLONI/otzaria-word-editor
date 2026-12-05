@@ -123,6 +123,29 @@ function countLinks(doc) {
   return (doc.match(/<w:hyperlink\b/g) ?? []).length;
 }
 
+function textLinks(doc) {
+  return [...doc.matchAll(/<w:hyperlink\b([^>]*)>([\s\S]*?)<\/w:hyperlink>/g)].map((match) => ({
+    id: /\br:id="([^"]+)"/.exec(match[1])?.[1],
+    text: [...match[2].matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map((t) => t[1]).join(''),
+  }));
+}
+
+/** A new link may precede old empty wrappers in XML. Resolve the exact visible
+ * label, and verify orphan cleanup independently instead of relying on order. */
+function targetForText(doc, rels, text) {
+  const matches = textLinks(doc).filter((link) => link.text === text && link.id);
+  if (matches.length !== 1) return null;
+  const relation = [...rels.matchAll(/<Relationship\b[^>]*>/g)].find(([tag]) =>
+    /\bId="([^"]+)"/.exec(tag)?.[1] === matches[0].id);
+  return relation ? /\bTarget="([^"]+)"/.exec(relation[0])?.[1]?.replace(/&amp;/g, '&') ?? null : null;
+}
+
+function assertNoEmptyLinks(doc, context) {
+  const count = textLinks(doc).filter((link) => link.text === '').length;
+  if (count === 0) report.pass(`${context}: אין קישור ריק`);
+  else report.fail(`${context}: אין קישור ריק`, `${count} צומתי קישור בלי טקסט`);
+}
+
 /**
  * מנקה את המסמך בין תרחישים.
  *
@@ -224,6 +247,8 @@ try {
     else report.pass('סגירה אחרי בחירה');
 
     const { doc, rels } = await snap(app);
+
+    assertNoEmptyLinks(doc, 'בחירה ב-Enter');
 
     if (!/<w:hyperlink[^>]*r:id="([^"]+)"/.test(doc)) {
       return report.fail('הקישור ב-document.xml', 'אין <w:hyperlink r:id> במסמך');
@@ -377,10 +402,8 @@ try {
     await app.sleep(1100);
 
     const { doc, rels } = await snap(app);
-    const ids = [...doc.matchAll(/<w:hyperlink[^>]*r:id="([^"]+)"/g)].map((m) => m[1]);
-    const last = ids[ids.length - 1];
-    const rel = last ? new RegExp(`Id="${last}"[^>]*Target="([^"]+)"`).exec(rels) : null;
-    const target = (rel?.[1] ?? '').replace(/&amp;/g, '&');
+    assertNoEmptyLinks(doc, 'ספר אישי');
+    const target = targetForText(doc, rels, USER_HIT.reference) ?? '';
     const q = target.includes('?q=') ? decodeURIComponent(target.split('?q=')[1] ?? '') : '';
 
     if (q !== USER_HIT.reference) {
@@ -407,6 +430,7 @@ try {
     await typeMention(app, '@פסחים לד');
     await app.press('Enter', 'Enter', 13, 0);
     await app.sleep(1100);
+    assertNoEmptyLinks((await snap(app)).doc, 'לפני פתיחת קישור');
 
     // המנוע מצייר קישור בסכימה חסומה כ-span ולא כ-<a>; זה מה שמאשר שהמדידה
     // נעשית על המקרה האמיתי ולא על אנקור שהמנוע כבר מפעיל בעצמו.
@@ -467,11 +491,9 @@ try {
     await app.sleep(900);
 
     const { doc, rels } = await snap(app);
-    // האחרון ולא הראשון: קישורים ריקים משאריות התרחישים הקודמים נשארים במסמך.
-    const ids = [...doc.matchAll(/<w:hyperlink[^>]*r:id="([^"]+)"/g)].map((m) => m[1]);
-    if (!ids.length) return report.fail('כתיבה אחרי חץ', 'לא נכתב קישור');
-    const rel = new RegExp(`Id="${ids[ids.length - 1]}"[^>]*Target="([^"]+)"`).exec(rels);
-    const target = (rel?.[1] ?? '').replace(/&amp;/g, '&');
+    assertNoEmptyLinks(doc, 'בחירה בחץ ו-Tab');
+    const target = targetForText(doc, rels, HITS[1].reference) ?? '';
+    if (!target) return report.fail('כתיבה אחרי חץ', 'לא נכתב קישור עם הטקסט שנבחר');
     if (target !== 'otzaria://open/book/43?index=1300&uid=id%3A43') {
       report.fail('ההצעה השנייה נבחרה', `Target=${target}`);
     } else {
@@ -604,6 +626,7 @@ try {
     await typeMention(app, '@פסחים לד');
     await app.press('Enter', 'Enter', 13, 0);
     await app.sleep(1100);
+    assertNoEmptyLinks((await snap(app)).doc, 'לפני דיווח על ספר חסר');
 
     const run = JSON.parse(
       await app.js(`(function () {

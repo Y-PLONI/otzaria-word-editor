@@ -8,7 +8,7 @@ try{
   const ask=async(code)=>JSON.parse(await app.js(`(async()=>JSON.stringify(await (${code})))()`));
   const doc='window.__qa.doc()';
   const text=()=>ask(`${doc}.getText({})`);
-  const history=()=>ask(`${doc}.history.get().then(h=>({undo:h.undoDepth,redo:h.redoDepth}))`);
+  const history=()=>ask(`Promise.resolve(${doc}.history.get()).then(h=>({undo:h.undoDepth,redo:h.redoDepth}))`);
   const run=async(xml,edit,revision)=>ask(`__styleLive.applyLiveStyleEdit(window.__qa.sd(),${JSON.stringify(xml)},${JSON.stringify(edit)},${JSON.stringify(revision)})`);
   const info=()=>ask(`${doc}.info({})`);
   const baseline=await app.docx();

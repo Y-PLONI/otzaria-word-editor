@@ -191,8 +191,25 @@ describe('insertHyperlinkAtCaret', () => {
       }] },
       formattingMode: 'match-destination', target: caret(10),
     });
-    expect(list).not.toHaveBeenCalled();
+    // superdoc 2.30: בדיקת קינון — רק בבלוק של הסמן, לא סריקה של כל המסמך.
+    expect(list).toHaveBeenCalledExactlyOnceWith({ within: { kind: 'block', nodeType: 'paragraph', nodeId: 'b1' } });
     expect(apply).toHaveBeenLastCalledWith(caret(13));
+  });
+
+  it('refuses a caret inside an existing link or at either edge, before writing (#4151)', async () => {
+    const { host, insert, list } = caretHost();
+    const link = (start: number, end: number) => ({ items: [{ address: { anchor: { start: { blockId: 'b1', offset: start }, end: { blockId: 'b1', offset: end } } } }] });
+    // 2.30: באמצע — קישור מקונן; בתחילה — הטקסט הקיים מקבל את הכתובת החדשה; בסוף — הקישור מתרחב.
+    for (const at of [5, 10, 15]) {
+      list.mockResolvedValue(link(5, 15));
+      expect(await insertHyperlinkAtCaret(host, { href: 'https://b.org/', text: 'שני', at: caret(at) })).toMatchObject({ ok: false, reason: 'hyperlink-nested' });
+    }
+    expect(insert).not.toHaveBeenCalled();
+    // מחוץ לקישור — מותר; ושארית ריקה (אורך אפס) אינה קישור.
+    list.mockResolvedValue(link(5, 15));
+    expect(await insertHyperlinkAtCaret(host, { href: 'https://b.org/', text: 'שני', at: caret(16) })).toEqual({ ok: true });
+    list.mockResolvedValue(link(10, 10));
+    expect(await insertHyperlinkAtCaret(host, { href: 'https://b.org/', text: 'שני', at: caret(10) })).toEqual({ ok: true });
   });
 
   it('uses the href when display text is empty and preserves story/UTF-16 offsets', async () => {

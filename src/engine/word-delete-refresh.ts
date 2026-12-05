@@ -156,9 +156,19 @@ export function installWordDeleteRefresh({ host, superdoc }: WordDeleteRefreshOp
   if (!host) return { dispose() {} };
 
   let lastWrite: LastWrite | null = null;
+  /** כתיבה חוזרת של העיצוב הממתין אחרי שהמחיקה נקלטה; מבוטלת בכל פעולה אחרת. */
+  let deferred: ReturnType<typeof setTimeout> | undefined;
+  const cancelDeferred = (): void => {
+    clearTimeout(deferred);
+    deferred = undefined;
+  };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (!isWordDeleteKey(event)) return;
+    if (!isWordDeleteKey(event)) {
+      if (!isModifierOnly(event)) cancelDeferred();
+      return;
+    }
+    cancelDeferred();
 
     const editor = superdoc?.activeEditor;
     const engineHost = editor?.host;
@@ -215,20 +225,62 @@ export function installWordDeleteRefresh({ host, superdoc }: WordDeleteRefreshOp
     // כתיבת בחירה מאפסת את העיצוב הממתין. ‏Ctrl+B ואחריו Ctrl+Backspace והקלדה —
     // הטקסט חייב לצאת מודגש, כמו בלי העקיפה.
     if (pending && typeof engineHost?.setPendingInlineFormat === 'function') {
-      for (const [key, value] of Object.entries(pending)) {
+      writePending(engineHost, pending, false);
+      // superdoc 2.30: אחרי המחיקה של המנוע עצמו העיצוב שכתבנו כאן עדיין מדווח,
+      // אבל ההקלדה מתעלמת ממנו — הוא קשור לבחירה שלפני המחיקה. כתיבה חוזרת של
+      // אותו ערך אינה משנה דבר; איפוס ל-null ואז הערך — כן. נמדד בתוסף; על
+      // SuperDoc נקי המחיקה מאפסת אותו לגמרי (superdoc-measurements/issues/
+      // open-pending-bold-lost-on-word-delete). לכן כותבים שוב כשהסמן זז.
+      const from = caret;
+      const deadline = Date.now() + RESTORE_WAIT_MS;
+      const tick = (): void => {
+        deferred = undefined;
+        let now: TextPoint | null;
         try {
-          engineHost.setPendingInlineFormat(key, value);
+          now = collapsedCaret(readSnapshot.call(engineHost));
         } catch {
-          /* מפתח שהמנוע אינו מקבל — השאר משוחזרים */
+          return;
         }
-      }
+        if (now && (now.blockId !== from.blockId || now.offset !== from.offset)) {
+          writePending(engineHost, pending!, true);
+          return;
+        }
+        if (Date.now() < deadline) deferred = setTimeout(tick, RESTORE_POLL_MS);
+      };
+      deferred = setTimeout(tick, RESTORE_POLL_MS);
     }
   };
 
+  const onPointerDown = (): void => cancelDeferred();
+
   host.addEventListener('keydown', onKeyDown, true);
+  host.addEventListener('pointerdown', onPointerDown, true);
   return {
     dispose() {
+      cancelDeferred();
       host.removeEventListener('keydown', onKeyDown, true);
+      host.removeEventListener('pointerdown', onPointerDown, true);
     },
   };
+}
+
+/** כמה זמן מחכים שהמחיקה של המנוע תזיז את הסמן. מעבר לזה — לא נוגעים. */
+const RESTORE_WAIT_MS = 1_000;
+const RESTORE_POLL_MS = 16;
+
+/** מקש שהוא רק מקש שינוי (Ctrl, Shift…): אינו פעולה שמבטלת את הכתיבה החוזרת. */
+function isModifierOnly(event: KeyboardEvent): boolean {
+  return event.key === 'Control' || event.key === 'Shift' || event.key === 'Alt' || event.key === 'Meta';
+}
+
+/** כותבת את העיצוב הממתין; `rebind` — דרך null, כדי שייקשר לסמן הנוכחי. */
+function writePending(engineHost: NonNullable<WordDeleteEditor['host']>, pending: Record<string, unknown>, rebind: boolean): void {
+  for (const [key, value] of Object.entries(pending)) {
+    try {
+      if (rebind) engineHost.setPendingInlineFormat?.(key, null);
+      engineHost.setPendingInlineFormat?.(key, value);
+    } catch {
+      /* מפתח שהמנוע אינו מקבל — השאר משוחזרים */
+    }
+  }
 }

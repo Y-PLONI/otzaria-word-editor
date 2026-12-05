@@ -55,7 +55,7 @@
 import type { SuperDoc } from 'superdoc';
 import type { SelectionTarget } from 'superdoc/ui';
 import { reasonText, type CommandOutcome } from './command-adapter';
-import { receiptFailureText, thrownText, type DocReceipt, type MaybePromise } from './document-api';
+import { clipboardChangeMode, receiptFailureText, thrownText, type DocReceipt, type MaybePromise } from './document-api';
 import { destinationSample, marksFromDestinationCapture, marksFromEmptyDocument, type DestinationCapture } from './paste-destination';
 import { PASTE_STARTED, PASTE_FINISHED } from './paste-events';
 import { readFormat, type FormatReadingSource } from './format-reading';
@@ -145,6 +145,7 @@ export interface ClipboardDocumentApi {
       plan?: ClipboardPlan;
       fragment?: ClipboardPlan['fragment'];
       target?: SelectionTarget;
+      changeMode?: 'direct' | 'tracked';
     }) => MaybePromise<ClipboardInsertReceipt | undefined>;
   };
   delete?: (input: { target: SelectionTarget }) => MaybePromise<DocReceipt | undefined>;
@@ -1057,7 +1058,9 @@ async function performPaste(
   }
   let receipt: ClipboardInsertReceipt | undefined;
   try {
-    receipt = await insert(input);
+    // superdoc 2.30: במצב הצעות changeMode חייב להיות מפורש — ראו clipboardChangeMode.
+    const changeMode = clipboardChangeMode(host);
+    receipt = await insert(changeMode ? { ...input, changeMode } : input);
   } catch (error) {
     return { ok: false, message: thrownText(PASTE_FAILED, error), reason: 'threw' };
   }

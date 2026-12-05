@@ -53,7 +53,14 @@ const ghostText = () =>
 /** הטקסט שבמסמך, בלי תגיות. */
 async function docText() {
   const files = (await app.docx()) ?? {};
-  return (files['word/document.xml'] ?? '').replace(/<[^>]+>/g, '');
+  // superdoc 2.30 כותב " בטקסט כ-&quot; — XML שקול; משווים טקסט ולא ניסוח.
+  return (files['word/document.xml'] ?? '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 }
 
 async function step(name, fn) {

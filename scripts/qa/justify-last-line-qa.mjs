@@ -92,7 +92,13 @@ const inspect = () => {
 
 const report = createReport('יישור שורה אחרונה — פריסה ועריכה', { strict: true });
 const app = await openApp({ name: 'justify-last-line', port: Number(process.env.QA_PORT ?? 9742) });
-const read = async () => JSON.parse(await app.js(`(${inspect})()`));
+// The table cell paragraph is checked separately below. From superdoc 2.30 it is
+// also reported as a fragment with its own source id, so it is left out here.
+const read = async () => JSON.parse(await app.js(`(${inspect})()`)).filter((lines) => !lines.some((l) => l.text.includes('בקרת טבלה')));
+// The outcome Word gives: the line fits the margin. From 2.30 the engine compresses
+// the last line itself (#4136), so who compressed it is not part of the check.
+// On an engine that does not, an uncompressed line overflows and fails here.
+const fits = (line) => Math.abs(line.gap) <= 0.6;
 const check = (name, passed, detail = '') => passed ? report.pass(name, detail) : report.fail(name, detail);
 let blocks;
 async function place(index, start, end = start) {
@@ -100,9 +106,11 @@ async function place(index, start, end = start) {
   return app.js(`(async()=>{const sd=window.__qa.sd(),seed=sd.ui.selection.getSnapshot().selectionTarget;const p={...seed.start,kind:'text',blockId:${JSON.stringify(blockId)},offset:${start},story:{kind:'story',storyType:'body'}};const target={...seed,kind:'selection',start:p,end:{...p,offset:${end}},story:{kind:'story',storyType:'body'}};const r=await sd.ui.selection.apply(target);if(!r.ok)throw new Error(JSON.stringify(r));return true})()`);
 }
 // A known UTF-16 offset in our single-run paragraph, measured after transforms.
+// From superdoc 2.33 one docx run may be painted as several text-run spans, so the
+// offset is located through the spans' pm ranges and not as an index into the first.
 const geometry = async (index, start, end = start + 1) => {
   const block = blocks[index][0].block;
-  return JSON.parse(await app.js(`(()=>{const line=[...document.querySelectorAll('.superdoc-line')].find(l=>l.closest('.superdoc-fragment')?.getAttribute('data-source-node-id')===${JSON.stringify(block)});const node=line.querySelector('.superdoc-text-run').firstChild;const r=document.createRange();r.setStart(node,${start});r.setEnd(node,${end});const ink=r.getBoundingClientRect();const sd=window.__qa.sd(),anchor=sd.activeEditor.host.getSelectionAnchorRect(),caret=document.querySelector('.sd-v2-local-selection-caret')?.getBoundingClientRect();return JSON.stringify({lineLeft:line.getBoundingClientRect().left,ink:{left:ink.left,right:ink.right,top:ink.top,bottom:ink.bottom},anchor:anchor?{left:anchor.left,right:anchor.right}:null,caret:caret?.left})})()`));
+  return JSON.parse(await app.js(`(()=>{const lines=[...document.querySelectorAll('.superdoc-line')].filter(l=>l.closest('.superdoc-fragment')?.getAttribute('data-source-node-id')===${JSON.stringify(block)});const runs=lines.flatMap(l=>[...l.querySelectorAll('.superdoc-text-run')]),base=Math.min(...runs.map(e=>+e.dataset.pmStart)),at=(o,isEnd)=>{for(const e of runs){const s=+e.dataset.pmStart-base,f=+e.dataset.pmEnd-base;if(o>=s&&(o<f||(isEnd&&o===f)))return [e.firstChild,o-s];}throw new Error('offset '+o+' is not painted on the line');};const r=document.createRange(),from=at(${start},false);r.setStart(...from);r.setEnd(...at(${end},true));const line=from[0].parentElement.closest('.superdoc-line');const ink=r.getBoundingClientRect();const sd=window.__qa.sd(),hostAnchor=sd.activeEditor.host.getSelectionAnchorRect(),painted=[...document.querySelectorAll('[class*="sd-v2-local-selection"], .ts-sel')].filter(e=>!e.className.includes('caret')).map(e=>e.getBoundingClientRect()).filter(b=>b.width>0&&b.bottom>ink.top&&b.top<ink.bottom),anchor=painted.length?{left:Math.min(...painted.map(b=>b.left)),right:Math.max(...painted.map(b=>b.right))}:(hostAnchor&&hostAnchor.right>hostAnchor.left?hostAnchor:null),caret=(Array.prototype.find.call(document.querySelectorAll('.sd-v2-local-selection-caret'), function (e) { return e.getBoundingClientRect().height > 0; }) || null)?.getBoundingClientRect();return JSON.stringify({lineLeft:line.getBoundingClientRect().left,ink:{left:ink.left,right:ink.right,top:ink.top,bottom:ink.bottom},anchor:anchor?{left:anchor.left,right:anchor.right}:null,caret:caret?.left})})()`));
 };
 
 try {
@@ -122,10 +130,10 @@ try {
   for (const [index, scenario] of CASES.entries()) {
     const lines = blocks[index] ?? [], last = lines.at(-1);
     let pass = !!last;
-    if (scenario.mode === 'shrink') pass &&= lines.length === 1 && last.ours && Math.abs(last.gap) <= 0.6;
+    if (scenario.mode === 'shrink') pass &&= lines.length === 1 && fits(last);
     if (scenario.mode === 'natural' || scenario.mode === 'untouched') pass &&= lines.every((l) => !l.ours);
     if (scenario.mode === 'wrap') pass &&= lines.length === 2 && lines.every((l) => !l.ours);
-    if (scenario.mode === 'long') pass &&= lines.length >= 2 && lines.slice(0, -1).every((l) => !l.ours) && last.ours;
+    if (scenario.mode === 'long') pass &&= lines.length >= 2 && lines.slice(0, -1).every((l) => !l.ours) && fits(last);
     if (scenario.mode === 'bounded') pass &&= lines.every((l) => l.gap >= -0.6) && lines.filter((l) => l.ours).every((l) => Math.abs(l.gap) <= 0.6);
     check(scenario.name, pass, lines.map((l) => `gap=${l.gap.toFixed(2)}, ours=${l.ours}, spacing=${l.spacing || '—'}`).join(' | '));
   }
@@ -135,9 +143,9 @@ try {
   const initialExport = await app.docx();
   check('העקיפה אינה משנה את טקסט ה-DOCX', docxText(initialExport['word/document.xml']) === expectedDocumentText);
   for (const alignment of ['right', 'justify', null]) {
-    const result = await app.js(`(async()=>{const doc=window.__qa.sd().activeEditor.doc,target={kind:'block',nodeType:'paragraph',nodeId:${JSON.stringify(blocks[2][0].block)}};const receipt=await doc.paragraphs.${alignment === null ? 'clearAlignment' : 'setAlignment'}({target${alignment === null ? '' : ',alignment:' + JSON.stringify(alignment)}});return JSON.stringify(receipt)})()`);
+    const result = await app.js(`(async()=>{const doc=window.__qa.sd().activeEditor.doc,target={kind:'block',nodeType:'paragraph',nodeId:${JSON.stringify(blocks[2][0].block)}};const receipt=await (doc.paragraphs?.clearAlignment ? doc.paragraphs : doc.format.paragraph).${alignment === null ? 'clearAlignment' : 'setAlignment'}({target${alignment === null ? '' : ',alignment:' + JSON.stringify(alignment)}});return JSON.stringify(receipt)})()`);
     await app.sleep(600); const changed = (await read())[2];
-    check('שינוי יישור חי: '+(alignment ?? 'ירושה'), JSON.parse(result)?.success === true && (alignment === 'right' ? changed.every(l=>!l.ours) : changed.length===1 && changed[0].ours && Math.abs(changed[0].gap)<=0.6), result);
+    check('שינוי יישור חי: '+(alignment ?? 'ירושה'), JSON.parse(result)?.success === true && (alignment === 'right' ? changed.every(l=>!l.ours) : changed.length===1 && fits(changed[0])), result);
   }
   const offset = CASES[2].text.lastIndexOf(' ') + 3;
   for (const zoom of [1, 0.7, 1.5]) {
@@ -146,7 +154,7 @@ try {
     check(`סמן בכיווץ, זום ${zoom * 100}%`, Math.abs(caret.caret - caret.ink.right) <= 0.8, JSON.stringify(caret));
     await place(2, offset - 2, offset + 6); await app.sleep(300); const selection = await geometry(2, offset - 2, offset + 6);
     check(`בחירה בכיווץ, זום ${zoom * 100}%`, !!selection.anchor && Math.abs(selection.anchor.left - selection.ink.left) <= 0.8 && Math.abs(selection.anchor.right - selection.ink.right) <= 0.8, JSON.stringify(selection));
-    const layout = await read(); check(`פריסה בזום ${zoom * 100}%`, [1, 2, 3, 6, 7].every((i) => layout[i].length === 1 && layout[i][0].ours && Math.abs(layout[i][0].gap) <= 0.6));
+    const layout = await read(); check(`פריסה בזום ${zoom * 100}%`, [1, 2, 3, 6, 7].every((i) => layout[i].length === 1 && fits(layout[i][0])));
   }
   await app.js('window.__otzariaEditor.ui.zoom.set(100)'); await app.sleep(250);
   await place(2, offset); await app.sleep(250);
@@ -172,7 +180,7 @@ try {
   await app.press('Backspace', 'Backspace', 8); await app.sleep(700);
   const erased = await app.docx(); check('מחיקה משחזרת את כל טקסט ה-DOCX', docxText(erased['word/document.xml']) === expectedDocumentText);
   let edited = await read();
-  for (let waited = 0; waited < 3000 && !(edited[2].length === 1 && edited[2][0].ours && Math.abs(edited[2][0].gap) <= 0.6); waited += 100) { await app.sleep(100); edited = await read(); }
-  check('הקלדה ומחיקה משאירות את הכיווץ תקין', edited[2].length === 1 && edited[2][0].ours && Math.abs(edited[2][0].gap) <= 0.6, JSON.stringify(edited[2]));
+  for (let waited = 0; waited < 3000 && !(edited[2].length === 1 && fits(edited[2][0])); waited += 100) { await app.sleep(100); edited = await read(); }
+  check('הקלדה ומחיקה משאירות את הכיווץ תקין', edited[2].length === 1 && fits(edited[2][0]), JSON.stringify(edited[2]));
 } finally { app.close(); }
 process.exit(report.print() > 0 ? 1 : 0);

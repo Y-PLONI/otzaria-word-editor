@@ -83,6 +83,8 @@
  */
 
 /** שורה מצוירת אחת: טווח ה-pm שלה, והאם המנוע הכריז עליה מימין לשמאל. */
+import { attr } from './painted-lines';
+
 export interface PaintedLine {
   pmStart: number;
   pmEnd: number;
@@ -211,22 +213,23 @@ function readFragment(
   blockId: string,
   caretOffset: number,
 ): { base: number; lines: PaintedLine[] } | null {
-  const fragments = host.querySelectorAll<HTMLElement>('[data-source-node-id][data-pm-start]');
+  // superdoc 2.30: ה-fragment אינו נושא טווח בעצמו; ראו `carriedRange` ב-painted-lines.ts.
+  const fragments = host.querySelectorAll<HTMLElement>('[data-source-node-id][data-pm-start], .superdoc-fragment[data-source-node-id]');
 
   for (const fragment of Array.from(fragments)) {
     if (fragment.getAttribute('data-source-node-id') !== blockId) continue;
-    const base = Number(fragment.getAttribute('data-pm-start'));
+    const base = attr(fragment, 'data-pm-start');
     if (!Number.isFinite(base)) continue;
     // פסקה שנחצית בין עמודים מצוירת כשני fragment עם אותו מזהה; הסמן שייך
     // לזה שטווחו מכיל אותו.
-    const end = Number(fragment.getAttribute('data-pm-end'));
+    const end = attr(fragment, 'data-pm-end');
     const caretPm = base + caretOffset;
     if (Number.isFinite(end) && (caretPm < base || caretPm > end)) continue;
 
     const lines: PaintedLine[] = [];
     for (const child of Array.from(fragment.children)) {
-      const pmStart = Number(child.getAttribute('data-pm-start'));
-      const pmEnd = Number(child.getAttribute('data-pm-end'));
+      const pmStart = attr(child, 'data-pm-start');
+      const pmEnd = attr(child, 'data-pm-end');
       if (!Number.isFinite(pmStart) || !Number.isFinite(pmEnd)) continue;
       lines.push({ pmStart, pmEnd, rtl: child.getAttribute('dir') === 'rtl' });
     }
@@ -271,6 +274,11 @@ export function installRtlLineEnd({ host, superdoc }: RtlLineEndOptions): RtlLin
     const anchor = selection?.start;
     if (!head || head.kind !== 'text' || typeof head.blockId !== 'string') return;
     if (typeof head.offset !== 'number') return;
+    /* superdoc 2.33: התצלום מחזיר גם בחירה פתוחה — ומסודרת, בלי כיוון (נמדד:
+       Shift+Home מ-10 נותן start=0 end=10, והראש הוא 0). עד 2.30 הוא החזיר
+       `selectionTarget: null` לכל בחירה פתוחה, וכל הקוד כאן בנוי על כך ש-`end`
+       הוא הראש. בחירה פתוחה שאיננו מחזיקים נשארת לכן למנוע, כמו קודם. */
+    if (anchor && (anchor.kind !== 'text' || anchor.blockId !== head.blockId || anchor.offset !== head.offset)) return;
 
     const fragment = readFragment(host, head.blockId, head.offset);
     if (!fragment) return;
