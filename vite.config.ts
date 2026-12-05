@@ -11,6 +11,7 @@ import { patchBlankDocumentXml, patchBlankStylesXml } from './src/engine/blank-d
 import { deriveHebrewBlankDocx } from './scripts/blank-docx';
 import { classicChunks, classicChunkFiles, classicStartupPlan } from './scripts/classic-chunks';
 import { installClassicModules } from './scripts/classic-modules';
+import { superdocJustifyFit } from './scripts/superdoc-justify-fit';
 
 /**
  * ל-WebView2 של Windows אין תמיכה ב-<script type="module"> מ-file:// ,
@@ -408,6 +409,7 @@ function hebrewBlankDocx(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [
+    superdocJustifyFit(),
     vue(),
     hebrewBlankDocx(),
     torahDictionaryAsset(),
