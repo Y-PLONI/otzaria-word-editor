@@ -368,6 +368,19 @@ describe('book completion continuation', () => {
     expect(ghost()).toBe('');
   });
 
+  /** The title remainder replaced the typed prefix: 'Pri' + Tab gave 'mary Book'. */
+  it('inserts the book-title remainder after the typed letters', async () => {
+    const { state } = await start('Pri');
+    expect(ghost()).toBe('mary Book');
+    await tab();
+    expect(state.text).toBe('Primary Book');
+  });
+
+  it('does not offer the book title for fewer than three letters', async () => {
+    await start('Pr');
+    expect(ghost()).toBe('');
+  });
+
   it('does not reoffer a non-book completion on Tab keyup', async () => {
     reader.staticMatch.mockReturnValue({ text: 'phrase' });
     const { state } = await start('known p');
