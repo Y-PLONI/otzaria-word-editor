@@ -243,7 +243,8 @@ describe('book completion continuation', () => {
 
     await tab();
     expect(state.text).toBe('common1 common2 common3 common4');
-    expect(ghost()).toBe(' Aunique Aend');
+    // The books disagree on the next word, and Tab chose neither: no guess.
+    expect(ghost()).toBe('');
   });
 
   it('clears the continuation as soon as the user points elsewhere', async () => {
@@ -365,6 +366,42 @@ describe('book completion continuation', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(doc.insert).not.toHaveBeenCalled();
     expect(state.text).toBe('unique s');
+    expect(ghost()).toBe('');
+  });
+
+  /** A loose-spelling context word is the user's own; Tab must not rewrite it. */
+  it('keeps a context word that matched only by loose spelling', async () => {
+    reader.text = { primary: 'ויהי מצוה גדולה לשמוע', background: '' };
+    const { state } = await start('ויהי מצווה ג');
+    expect(ghost()).toBe('דולה לשמוע');
+    await tab();
+    expect(state.text).toBe('ויהי מצווה גדולה לשמוע');
+  });
+
+  /** The ghost shows ': אל', so Tab must keep the colon too. */
+  it('keeps punctuation typed before the caret', async () => {
+    reader.text = { primary: 'ויאמר משה אל העם אל תיראו', background: '' };
+    const { state } = await start('ויאמר משה:');
+    expect(ghost()).toBe(' אל העם אל תיראו');
+    await tab();
+    expect(state.text).toBe('ויאמר משה: אל העם אל תיראו');
+  });
+
+  it('does not duplicate an opening quote from the book', async () => {
+    reader.text = { primary: 'אמר "שמע ישראל" כאן', background: '' };
+    const { state } = await start('אמר "שמ');
+    expect(ghost()).toBe('ע ישראל" כאן');
+    await tab();
+    expect(state.text).toBe('אמר "שמע ישראל" כאן');
+  });
+
+  it('offers nothing with the caret inside an existing word', async () => {
+    const fixture = fakeDoc('unique seed');
+    fixture.state.caret = 'unique s'.length;
+    handle = installBookCompletion(container, fixture.host);
+    await vi.advanceTimersByTimeAsync(1);
+    container.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(200);
     expect(ghost()).toBe('');
   });
 
