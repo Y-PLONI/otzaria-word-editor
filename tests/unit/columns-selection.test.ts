@@ -183,14 +183,23 @@ describe('applyColumnsToSelection', () => {
     ]);
   });
 
-  it('בחירה שאינה בגוף (תא טבלה) — חלה על המסמך, בלי מעברים', async () => {
+  it('בחירה שאינה בגוף (תא טבלה) — אינה משנה את המסמך', async () => {
     const { host, calls } = engine({ selection: [1, 2] });
     (host.activeEditor!.doc as { selection: unknown }).selection = {
       current: () => ({ empty: false, target: { segments: [{ blockId: 'cell-para' }] } }),
     };
 
-    expect(await applyColumnsToSelection(host, 2)).toEqual({ ok: true });
-    expect(calls).toEqual(['cols 0 2']);
+    expect(await applyColumnsToSelection(host, 2)).toMatchObject({ ok: false, reason: 'unsupported-selection' });
+    expect(calls).toEqual([]);
+  });
+
+  it('partial paragraphs fail without changing unselected text or creating boundaries', async () => {
+    const { host, calls } = engine({ selection: [1, 2] });
+    (host.activeEditor!.doc as { selection: unknown }).selection = {
+      current: () => ({ empty: false, target: { segments: [{ blockId: 'p1', range: { start: 2, end: 4 } }, { blockId: 'p2', range: { start: 0, end: 1 } }] } }),
+    };
+    expect(await applyColumnsToSelection(host, 2)).toMatchObject({ ok: false, reason: 'unsupported-selection' });
+    expect(calls).toEqual([]);
   });
 
   it('מנוע בלי history: המעברים נוצרים בכל זאת', async () => {

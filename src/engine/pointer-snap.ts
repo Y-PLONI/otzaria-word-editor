@@ -240,8 +240,6 @@ export function installPointerSnap(container: HTMLElement, options: PointerSnapO
   };
 
   const onDown = (event: MouseEvent): void => {
-    ((globalThis as any).__snapLog ??= []).push(event.type + ':' + ((event.target as Element)?.tagName ?? '?') + ':' + (event.target instanceof Node && container.contains(event.target)));
-    (globalThis as any).__snapIn = { type: event.type, button: event.button, inContainer: event.target instanceof Node && container.contains(event.target), containerClass: (container as Element).className, targetClass: (event.target as Element)?.className, chain: (() => { const c: string[] = []; for (let e = event.target as Element | null; e && c.length < 6; e = e.parentElement) c.push(e.tagName + '.' + String(e.className).split(' ')[0] + '#' + e.id); return c.join(' < '); })() };
     if (event.button !== 0) return;
     const at = { x: event.clientX, y: event.clientY };
     // `pointerdown` ואחריו `mousedown` — אותה לחיצה פעמיים; השני מקבל את
@@ -254,7 +252,6 @@ export function installPointerSnap(container: HTMLElement, options: PointerSnapO
     if (!(target instanceof Node) || !container.contains(target)) return;
     press = { origin: at, mapped: snapWith(measure(target, at.x, at.y), at), up: null, ended: false };
     dragMeasure = null;
-    (globalThis as any).__snapTrace = { type: event.type, at, mapped: press.mapped, target: (target as Element).className ?? (target as Node).nodeName };
     applyPoint(event, press.mapped);
   };
 

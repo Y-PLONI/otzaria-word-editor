@@ -305,12 +305,12 @@ export interface PageSetupDocumentApi {
   /** מכאן ועד `history`: רק בשביל `applyColumnsToSelection`. */
   selection?: {
     current?: () => MaybePromise<
-      { empty?: boolean; target?: { segments?: readonly { blockId?: string }[] } } | null | undefined
+      { empty?: boolean; target?: { segments?: readonly { blockId?: string; range?: { start?: number; end?: number } }[] } } | null | undefined
     >;
   };
   blocks?: {
-    list?: (query: { nodeIds: string[] } | { offset: number; limit: number }) => MaybePromise<
-      { blocks?: readonly { nodeId?: string; ordinal?: number }[]; total?: number } | null | undefined
+    list?: (query: { nodeIds: string[]; includeText?: boolean } | { offset: number; limit: number }) => MaybePromise<
+      { blocks?: readonly { nodeId?: string; ordinal?: number; text?: string | null }[]; total?: number } | null | undefined
     >;
   };
   create?: {
@@ -975,25 +975,36 @@ interface SelectedSpan {
 
 /**
  * הפסקאות שבבחירה, כאינדקסים בגוף. `null` כשאין מה לתחום: בחירה ריקה, בחירה
- * שאינה בגוף (תא טבלה, כותרת — `blocks.list({nodeIds})` אינו מחזיר אותה), או
- * מנוע שאינו חושף את אחת הקריאות. אז הפעולה חלה על המסמך, כמו לפני 2.33.
+ * שאינה בגוף (תא טבלה, כותרת) או טווח חלקי בפסקה נדחים, כדי לא לשנות
+ * טקסט מחוץ לבחירה. רק סמן מכווץ מחיל את הפעולה על המסמך.
  */
 async function selectedSpan(doc: PageSetupDocumentApi): Promise<SelectedSpan | null> {
   const current = await doc.selection?.current?.();
   const segments = current?.target?.segments ?? [];
-  if (current?.empty !== false || segments.length === 0) return null;
+  if (current?.empty !== false) return null;
+  const unsupported = () => Object.assign(new Error('שינוי עמודות בבחירה זו אינו נתמך; יש לבחור פסקאות שלמות בגוף המסמך'), { code: 'unsupported-selection' });
+  if (segments.length === 0) throw unsupported();
   const firstId = segments[0]?.blockId;
   const lastId = segments[segments.length - 1]?.blockId;
-  if (!firstId || !lastId || !doc.blocks?.list) return null;
+  if (!firstId || !lastId || !doc.blocks?.list) throw unsupported();
 
-  const listed = await doc.blocks.list({ nodeIds: firstId === lastId ? [firstId] : [firstId, lastId] });
+  const listed = await doc.blocks.list({ nodeIds: firstId === lastId ? [firstId] : [firstId, lastId], includeText: true });
+  // A section boundary belongs between paragraphs. Never silently expand a
+  // character selection to whole endpoint paragraphs, or apply a table/header
+  // selection to the whole document. Partial paragraphs need explicit splitting
+  // with transactional history support before this operation can handle them.
+  const firstRange = segments[0]?.range;
+  const lastRange = segments[segments.length - 1]?.range;
+  const lastText = listed?.blocks?.find((block) => block.nodeId === lastId)?.text;
+  if (firstRange && firstRange.start !== 0) throw unsupported();
+  if (lastRange && (typeof lastText !== 'string' || lastRange.end !== lastText.length)) throw unsupported();
   const ordinalOf = (id: string) => listed?.blocks?.find((block) => block.nodeId === id)?.ordinal;
   const first = ordinalOf(firstId);
   const last = ordinalOf(lastId);
   // `total` של שאילתה עם `nodeIds` הוא מספר התוצאות המסוננות (נמדד ב-2.33: 2 מתוך 5),
   // ולא גודל הגוף. את הגודל נותנת שאילתה בלי סינון.
   const total = (await doc.blocks.list({ offset: 0, limit: 1 }))?.total;
-  if (first === undefined || last === undefined || typeof total !== 'number') return null;
+  if (first === undefined || last === undefined || typeof total !== 'number') throw unsupported();
   return { firstId, lastId, first, last, bodyLast: total - 1 };
 }
 
@@ -1035,7 +1046,8 @@ export async function applyColumnsToSelection(host: PageSetupTarget, count: numb
     if (!span) return applyColumns(host, count);
     before = (await list())?.items ?? [];
   } catch (error) {
-    return { ok: false, message: thrownText(failedAction, error), reason: 'threw' };
+    const reason = (error as { code?: string } | null)?.code === 'unsupported-selection' ? 'unsupported-selection' : 'threw';
+    return { ok: false, message: thrownText(failedAction, error), reason };
   }
 
   // הגבולות הקיימים, עם הסוג של המקטע שמתחיל בכל אחד.

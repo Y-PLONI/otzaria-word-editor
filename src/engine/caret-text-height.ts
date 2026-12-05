@@ -28,6 +28,7 @@
  */
 import { LINE_SELECTOR } from './justify-last-line';
 import { CARET_SELECTOR } from './painted-lines';
+import { ZOOM_PAGE_CLASS } from './zoom-center';
 
 /** מלבן בקואורדינטות חלון, בחלק שנצרך כאן. */
 export interface VerticalSpan {
@@ -72,9 +73,16 @@ export function caretTrimRule(styleTop: string, styleHeight: string, trim: Caret
 }
 
 /** מלבני הטקסט של השורה שבנקודה, מאוחדים לטווח אנכי אחד. */
-function inkAt(host: ParentNode, x: number, y: number): VerticalSpan | null {
+function inkAt(host: HTMLElement, x: number, y: number): VerticalSpan | null {
   const doc = (host as Node).ownerDocument ?? (host as Document);
-  for (const line of Array.from(host.querySelectorAll(LINE_SELECTOR))) {
+  // Hit testing identifies the painted page/line without reading the boxes of
+  // every preceding line on every keystroke in a long document.
+  const hits = typeof doc.elementsFromPoint === 'function' ? doc.elementsFromPoint(x, y) : [];
+  const hit = hits.find((el) => host.contains(el) && el.closest(LINE_SELECTOR));
+  const direct = hit?.closest(LINE_SELECTOR);
+  const page = hits.find((el) => host.contains(el) && el.closest(`.${ZOOM_PAGE_CLASS}`))?.closest(`.${ZOOM_PAGE_CLASS}`);
+  const lines = direct ? [direct] : Array.from((page ?? host).querySelectorAll(LINE_SELECTOR));
+  for (const line of lines) {
     const box = line.getBoundingClientRect();
     if (y < box.top || y > box.bottom || x < box.left - 1 || x > box.right + 1) continue;
     let top = Infinity;
@@ -104,6 +112,8 @@ export interface CaretTextHeightHandle {
   dispose(): void;
 }
 
+let nextScope = 0;
+
 /**
  * מתקין את המדידה על מסמך אחד. המדידה רצה אחרי פריים, ושוב אחרי השהיה קצרה: אלמנט
  * הסמן נוצר מחדש קצת אחרי הקשה (engine/caret-visibility.ts), ושורה ריקה
@@ -118,8 +128,12 @@ export function installCaretTextHeight(host: HTMLElement | null, ui: CaretTextHe
   const style = doc.createElement('style');
   style.setAttribute('data-otzaria-caret-text-height', '');
   doc.head.appendChild(style);
+  const scope = String(++nextScope);
+  host.setAttribute('data-owe-caret-text-height', scope);
+  let disposed = false;
 
   const refresh = (): void => {
+    if (disposed) return;
     const caret = Array.from(host.querySelectorAll<HTMLElement>(CARET_SELECTOR)).find(
       (el) => el.getBoundingClientRect().height > 0,
     );
@@ -134,13 +148,14 @@ export function installCaretTextHeight(host: HTMLElement | null, ui: CaretTextHe
     const scale = rect.height / declared;
     const ink = inkAt(host, rect.left + rect.width / 2, (rect.top + rect.bottom) / 2);
     const trim = caretTrim(rect, ink, scale);
-    const next = trim ? caretTrimRule(styleTop, styleHeight, trim) : '';
+    const next = trim ? `[data-owe-caret-text-height="${scope}"] ${caretTrimRule(styleTop, styleHeight, trim)}` : '';
     style.textContent = next;
   };
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let frame: number | null = null;
   const schedule = (): void => {
+    if (disposed) return;
     if (frame !== null) cancelAnimationFrame(frame);
     if (timer !== null) clearTimeout(timer);
     frame = requestAnimationFrame(() => {
@@ -159,6 +174,8 @@ export function installCaretTextHeight(host: HTMLElement | null, ui: CaretTextHe
   return {
     refresh,
     dispose() {
+      disposed = true;
+      if (host.getAttribute('data-owe-caret-text-height') === scope) host.removeAttribute('data-owe-caret-text-height');
       unsubscribe?.();
       if (frame !== null) cancelAnimationFrame(frame);
       if (timer !== null) clearTimeout(timer);

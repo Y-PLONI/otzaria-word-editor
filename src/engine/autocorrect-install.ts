@@ -581,6 +581,9 @@ export function installAutoCorrect(options: AutoCorrectInstallOptions): AutoCorr
 
   /** מקש שאינו מוסיף תו: חץ, Tab, Enter, Escape, קיצור. כולם מעבירים את הסמן או את ההקשר. */
   function onKeyDown(event: KeyboardEvent): void {
+    // Real shortcuts emit a separate modifier keydown before KeyZ. That event
+    // does not change the text or history, so retain the correction until Z.
+    if (['Control', 'Meta', 'Shift', 'Alt', 'AltGraph', 'CapsLock'].includes(event.key)) return;
     const fix = lastFix;
     lastFix = null;
     if (fix && isUndoKey(event) && !event.defaultPrevented && undoLastFix(event, fix)) return;

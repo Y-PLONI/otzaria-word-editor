@@ -128,6 +128,25 @@ describe('installAutoCorrect', () => {
     expect(engine.inserts).toEqual([{ value: '©', start: 7, end: 10 }]);
   });
 
+  it('a physical Control/Meta keydown preserves immediate correction undo and the caret after its trigger', async () => {
+    const engine = fakeEngine('');
+    const undo = vi.fn(async () => { engine.model.text = 'teh '; engine.model.caret = 3; });
+    Object.assign(engine.doc, { history: { get: () => ({ undoDepth: 1 }), undo } });
+    const apply = vi.fn(async (target: { end: { offset: number } }) => { engine.model.caret = target.end.offset; });
+    Object.assign(engine.host, { ui: { selection: { apply } } });
+    install(engine, { replacements: [{ from: 'teh', to: 'the' }] });
+    type(engine, 'teh ');
+    await settle();
+    expect(engine.model.text).toBe('the ');
+    key('Control', { code: 'ControlLeft', ctrlKey: true });
+    key('z', { code: 'KeyZ', ctrlKey: true });
+    await settle(0);
+    expect(undo).toHaveBeenCalledOnce();
+    expect(engine.model.caret).toBe(4);
+    type(engine, 'x');
+    expect(engine.model.text).toBe('teh x');
+  });
+
   it('הסמן נשאר אחרי התיקון, וההקלדה ממשיכה אחריו', async () => {
     const engine = fakeEngine('');
     install(engine);
