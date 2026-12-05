@@ -145,7 +145,7 @@ async function tab() {
 describe('book completion continuation', () => {
   it('keeps the selected background source across Tab keyup and repeated Tab', async () => {
     const { state, apply } = await start();
-    expect(ghost()).toBe('seed common1 common2 common3 common4');
+    expect(ghost()).toBe('eed common1 common2 common3 common4');
 
     await tab();
     expect(state.text).toBe('unique seed common1 common2 common3 common4');
@@ -238,10 +238,12 @@ describe('book completion continuation', () => {
     state.caret = state.text.length;
     container.dispatchEvent(new Event('input'));
     await vi.advanceTimersByTimeAsync(200);
-    expect(ghost()).toBe('common2 common3 common4 Aunique Aend');
+    // Both books continue 'common1' alike up to common4; only that is offered.
+    expect(ghost()).toBe('ommon2 common3 common4');
 
     await tab();
-    expect(state.text).toBe(PRIMARY);
+    expect(state.text).toBe('common1 common2 common3 common4');
+    expect(ghost()).toBe(' Aunique Aend');
   });
 
   it('clears the continuation as soon as the user points elsewhere', async () => {
@@ -322,7 +324,7 @@ describe('book completion continuation', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(doc.insert).not.toHaveBeenCalled();
     expect(state.text).toBe('unique s');
-    expect(ghost()).toBe('seed replacement text');
+    expect(ghost()).toBe('eed replacement text');
   });
 
   it('does not insert after the text changes at the same caret without an input event', async () => {
@@ -367,23 +369,23 @@ describe('book completion continuation', () => {
   });
 
   it('does not reoffer a non-book completion on Tab keyup', async () => {
-    reader.staticMatch.mockReturnValue({ text: 'known phrase' });
+    reader.staticMatch.mockReturnValue({ text: 'phrase' });
     const { state } = await start('known p');
-    expect(ghost()).toBe('known phrase');
+    expect(ghost()).toBe('hrase');
     await tab();
-    expect(state.text).toBe('known known phrase');
+    expect(state.text).toBe('known phrase');
     expect(ghost()).toBe('');
   });
 });
 
 describe('completion caret placement', () => {
   it('places the caret after a static completion even when insertion preserves it', async () => {
-    reader.staticMatch.mockReturnValue({ text: 'known phrase' });
+    reader.staticMatch.mockReturnValue({ text: 'phrase' });
     const { state, apply } = await start('known p');
     state.moveCaretOnInsert = 'never';
 
     await tab();
-    expect(state.text).toBe('known known phrase');
+    expect(state.text).toBe('known phrase');
     expect(state.caret).toBe(state.text.length);
     expect(apply).toHaveBeenCalledTimes(1);
     expect(ghost()).toBe('');

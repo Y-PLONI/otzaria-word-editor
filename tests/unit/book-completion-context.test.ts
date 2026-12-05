@@ -41,7 +41,8 @@ vi.mock('../../src/engine/acronym-dictionary', () => ({ loadAcronymDictionary: a
 
 const POINTED = 'אָבִי אָמַר דְּבָרִים יָפִים מְאֹד';
 const PLAIN = 'אבי אמר דברים יפים מאד';
-const PLAIN_GHOST = 'אמר דברים יפים מאד';
+/** The ghost continues the typed 'א' — it does not repeat it. */
+const PLAIN_GHOST = 'מר דברים יפים מאד';
 const READABLE_TYPES: BookType[] = [
   'text', 'epub', 'docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'wbk', 'xml', 'rtf', 'odt',
   'html', 'htm', 'xhtml',
@@ -218,7 +219,7 @@ describe('book completion: reader formats and tab selection', () => {
     state.currentType = type as BookType;
     setSection('source', 0, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it.each(READABLE_TYPES)('uses a contextual match in a background %s document', async (type) => {
@@ -226,7 +227,7 @@ describe('book completion: reader formats and tab selection', () => {
     setSection('source', 0, 'טקסט אחר שאין בו התאמה');
     setSection('background', 0, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     expect(loadedBooks()).toContain('background');
   });
 
@@ -240,7 +241,7 @@ describe('book completion: reader formats and tab selection', () => {
     await start();
     expect(loadedBooks()).toContain('source');
     expect(loadedBooks()).toContain('legacy');
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it.each([null, 'pdf', 'external'] as const)('does not use the current %s tab as a text book', async (type) => {
@@ -265,7 +266,7 @@ describe('book completion: reader formats and tab selection', () => {
     setSection('background', 0, POINTED);
     await start();
     expect(loadedBooks()).toEqual(new Set(['source', 'background']));
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('limits the context to six distinct books including the current book', async () => {
@@ -280,7 +281,7 @@ describe('book completion: reader formats and tab selection', () => {
     expect(loadedBooks()).toEqual(new Set([
       'source', 'background-1', 'background-2', 'background-3', 'background-4', 'background-5',
     ]));
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     // The seventh book must neither be read nor supply a completion.
     setSection('background-5', 0, '');
     setSection('background-6', 0, 'יוסף סיפר סיפור ארוך');
@@ -295,7 +296,7 @@ describe('book completion: reader formats and tab selection', () => {
     state.bookUid = 'id:42';
     setSection('id:42', 0, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     expect(requests()).toContainEqual(expect.objectContaining({
       bookId: 'Source Book — alternate edition', bookUid: 'id:42',
     }));
@@ -319,7 +320,7 @@ describe('book completion: bounded context and display refresh', () => {
     setSection('source', 5, POINTED);
     await start();
     expect(requests()).toContainEqual(expect.objectContaining({ sectionIndex: 5 }));
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('does not reload an unchanged long window on every short reader poll', async () => {
@@ -327,7 +328,7 @@ describe('book completion: bounded context and display refresh', () => {
     setSection('source', 0, 'word '.repeat(4_000));
     setSection('source', 5, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     reader.getSection.mockClear();
     await refresh();
     await refresh();
@@ -335,7 +336,7 @@ describe('book completion: bounded context and display refresh', () => {
     // The matching center may be validated again; the huge preceding paragraph
     // must not force another context load every 1.2-second state poll.
     expect(requests().filter((request) => request.sectionIndex === 0)).toEqual([]);
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('keeps an unchanged long window cached when it contains no matching candidate', async () => {
@@ -356,7 +357,7 @@ describe('book completion: bounded context and display refresh', () => {
     state.currentIndex = 2;
     setSection('source', 2, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     expect(requests().every((request) => request.sectionIndex >= 0 && request.sectionIndex <= 27)).toBe(true);
   });
 
@@ -376,13 +377,13 @@ describe('book completion: bounded context and display refresh', () => {
   it('falls back to source text when an older host omits rendered text', async () => {
     setSection('source', 0, POINTED, { renderedText: undefined, renderedTextHash: undefined });
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('refreshes the displayed text when the center line changes', async () => {
     setSection('source', 0, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     setSection('source', 0, PLAIN, { sourceText: POINTED, sourceTextHash: POINTED });
     await refresh();
     expect(ghost()).toBe(PLAIN_GHOST);
@@ -392,7 +393,7 @@ describe('book completion: bounded context and display refresh', () => {
     setSection('source', 0, 'פרק א');
     setSection('source', 1, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     setSection('source', 1, PLAIN, { sourceText: POINTED, sourceTextHash: POINTED });
     await refresh();
     expect(ghost()).toBe(PLAIN_GHOST);
@@ -404,7 +405,7 @@ describe('book completion: bounded context and display refresh', () => {
     setSection('background', 0, 'פרק א');
     setSection('background', 1, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     setSection('background', 1, PLAIN, { sourceText: POINTED, sourceTextHash: POINTED });
     await refresh();
     expect(ghost()).toBe(PLAIN_GHOST);
@@ -417,14 +418,14 @@ describe('book completion: bounded context and display refresh', () => {
     state.openTabs = [bookTab('background')];
     setSection('background', 0, POINTED);
     await refresh();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('removes a closed background book from subsequent matches', async () => {
     state.openTabs = [bookTab('background')];
     setSection('background', 0, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     state.openTabs = [];
     await refresh();
     expect(ghost()).toBe('');
@@ -438,7 +439,7 @@ describe('book completion: bounded context and display refresh', () => {
       ? pending.promise
       : Promise.resolve(sectionResult(args)));
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     handle?.dispose();
     pending.resolve({ ok: true, value: null });
     await vi.advanceTimersByTimeAsync(0);
@@ -450,7 +451,7 @@ describe('book completion: content events and cache lifetime', () => {
     setSection('source', 0, 'פרק א');
     setSection('source', 1, POINTED);
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     expect(reader.listeners.has('reader.sectionContentChanged')).toBe(true);
     setSection('source', 1, PLAIN, { sourceText: POINTED, sourceTextHash: POINTED });
     sectionChanged('source', 0, {
@@ -478,7 +479,7 @@ describe('book completion: content events and cache lifetime', () => {
     await vi.advanceTimersByTimeAsync(200);
     await evaluate();
     await vi.advanceTimersByTimeAsync(200);
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('discards a page invalidated by a content event while its window is loading', async () => {
@@ -512,7 +513,7 @@ describe('book completion: content events and cache lifetime', () => {
     setSection('source', 1, POINTED);
     setSection('background', 0, 'ראשית חכמה');
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     reader.getSection.mockClear();
     setSection('source', 1, PLAIN);
     for (let index = 0; index < 30; index += 1) sectionChanged('source', 1);
@@ -544,7 +545,7 @@ describe('book completion: content events and cache lifetime', () => {
     await evaluate();
     await evaluate();
     await vi.advanceTimersByTimeAsync(200);
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('bounds automatic reloads when a source changes on every validation read', async () => {
@@ -597,7 +598,7 @@ describe('book completion: cancellation and recoverable reader errors', () => {
     setSection('new', 0, 'אבי אשמח לשמוע חדשות טובות');
     bookChanged();
     await evaluate();
-    expect(ghost()).toBe('אשמח לשמוע חדשות טובות');
+    expect(ghost()).toBe('שמח לשמוע חדשות טובות');
     const oldRequests = requests().filter((request) => request.bookUid === 'source').length;
     pending.resolve({
       ok: true,
@@ -608,7 +609,7 @@ describe('book completion: cancellation and recoverable reader errors', () => {
     });
     await vi.advanceTimersByTimeAsync(200);
     await evaluate();
-    expect(ghost()).toBe('אשמח לשמוע חדשות טובות');
+    expect(ghost()).toBe('שמח לשמוע חדשות טובות');
     expect(requests().filter((request) => request.bookUid === 'source')).toHaveLength(oldRequests);
   });
 
@@ -660,7 +661,7 @@ describe('book completion: cancellation and recoverable reader errors', () => {
     setSection('source', 0, POINTED);
     reader.getSection.mockImplementation(async (args) => sectionResult(args));
     await refresh();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('keeps the loaded center usable if a surrounding line fails', async () => {
@@ -670,7 +671,7 @@ describe('book completion: cancellation and recoverable reader errors', () => {
       ? { ok: false, reason: 'unavailable', message: 'Neighbor unavailable' }
       : sectionResult(args));
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
   });
 
   it('keeps a failed background book silent and preserves current-book completion', async () => {
@@ -680,12 +681,12 @@ describe('book completion: cancellation and recoverable reader errors', () => {
       ? { ok: false, reason: 'permission', message: 'Background book is not readable' }
       : sectionResult(args));
     await start();
-    expect(ghost()).toContain('אָמַר');
+    expect(ghost()).toContain('מַר דְּבָרִים');
     expect(onStatus).not.toHaveBeenCalled();
     setSection('background', 0, 'יוסף סיפר סיפור ארוך');
     reader.getSection.mockImplementation(async (args) => sectionResult(args));
     typedText = 'יוסף ס';
     await refresh();
-    expect(ghost()).toBe('סיפר סיפור ארוך');
+    expect(ghost()).toBe('יפר סיפור ארוך');
   });
 });
