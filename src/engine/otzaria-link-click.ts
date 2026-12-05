@@ -26,9 +26,10 @@
  * ## הגשר
  *
  * מה שכן נמצא על ה-`<span>` הוא `data-link-rid` — מזהה ה-Relationship של
- * אותו קישור. `hyperlinks.list()` מחזיר לכל קישור את אותו `rId` לצד
- * ‏`externalTarget`, ולכן לחיצה ניתנת לתרגום ליעד בלי לגעת בפנימיות המנוע
- * ובלי להישען על ה-href המצויר (שאינו קיים).
+ * אותו קישור. עד 2.23 `hyperlinks.list()` החזיר אותו לצד `externalTarget`.
+ * ב-2.37 נשארו רק `items[]`: כתובת הבלוק, טווח הטקסט והיעד. לכן מצלמים את
+ * טווח הריצה שנלחצה ומתאימים אותו לכתובת הציבורית, בלי לנחש לפי טקסט הקישור
+ * או לפי הסמן שיכול לזוז בזמן הקריאה. הצורה הישנה נשארת נתמכת.
  *
  * ## המחווה: לחיצה רגילה, לא Ctrl בלבד
  *
@@ -45,8 +46,18 @@
  */
 import { parseOtzariaLink, type OtzariaLinkTarget } from './otzaria-link';
 import type { MaybePromise } from './document-api';
+import { blockIdOf, blockStart, carrierPmStart } from './painted-lines';
 
 export interface LinkClickDoc {
+  selection?: {
+    current?: () => MaybePromise<{
+      selectionTarget?: {
+        start?: { kind?: unknown; blockId?: string; story?: unknown };
+        end?: { kind?: unknown; blockId?: string; story?: unknown };
+        story?: unknown;
+      } | null;
+    } | null | undefined>;
+  };
   hyperlinks?: {
     list?: (input?: Record<string, unknown>) => MaybePromise<unknown>;
   } | null;
@@ -100,6 +111,50 @@ function targetOfRid(raw: unknown, rid: string): string | null {
   return null;
 }
 
+interface PaintedLinkSpan {
+  blockId: string;
+  start: number;
+  end: number;
+}
+
+/** Read the clicked run before awaiting the engine. A live caret can already
+ * belong to a different link by the time an asynchronous catalog read ends. */
+function paintedLinkSpan(container: HTMLElement, run: Element): PaintedLinkSpan | null {
+  let fragment: Element | null = run;
+  let blockId: string | null = null;
+  while (fragment && container.contains(fragment)) {
+    blockId = blockIdOf(fragment);
+    if (blockId) break;
+    fragment = fragment.parentElement;
+  }
+  if (!blockId) return null;
+  const start = carrierPmStart(run) - blockStart(container, blockId);
+  const length = run.textContent?.length ?? 0;
+  return Number.isInteger(start) && start >= 0 && length > 0
+    ? { blockId, start, end: start + length }
+    : null;
+}
+
+/** 2.37 exposes addresses and hrefs, but no rId or legacy stories envelope.
+ * Require containment of the actual painted run: text alone cannot distinguish
+ * two identical labels, and an endpoint caret can touch two adjacent links. */
+function targetsOfSpan(raw: unknown, span: PaintedLinkSpan): string[] {
+  const items = (raw as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((item: {
+    address?: { anchor?: { start?: { blockId?: string; offset?: number }; end?: { blockId?: string; offset?: number } } };
+    properties?: { href?: unknown };
+  }) => {
+    const start = item?.address?.anchor?.start;
+    const end = item?.address?.anchor?.end;
+    const href = item?.properties?.href;
+    return start?.blockId === span.blockId && end?.blockId === span.blockId &&
+      typeof start.offset === 'number' && typeof end.offset === 'number' &&
+      start.offset <= span.start && span.end <= end.offset && start.offset < end.offset &&
+      typeof href === 'string' ? [href] : [];
+  });
+}
+
 /** מתקינה את הגשר על ה-container של מסמך יחיד, כמו שאר השכבות החיצוניות. */
 export function installOtzariaLinkClicks(
   container: HTMLElement,
@@ -107,21 +162,54 @@ export function installOtzariaLinkClicks(
   options: LinkClickOptions,
 ): LinkClickHandle {
   let disposed = false;
+  let generation = 0;
 
-  async function activate(rid: string): Promise<void> {
-    const list = host?.activeEditor?.doc?.hyperlinks?.list;
+  async function activate(rid: string, span: PaintedLinkSpan | null): Promise<void> {
+    const mine = generation;
+    const doc = host?.activeEditor?.doc;
+    const list = doc?.hyperlinks?.list;
     if (typeof list !== 'function') return;
 
-    let raw: unknown;
+    let href: string | null = null;
     try {
-      raw = await list();
+      let story: unknown;
+      if (span && doc?.selection?.current) {
+        try {
+          const target = (await doc.selection.current())?.selectionTarget;
+          if (target?.start?.blockId === span.blockId || target?.end?.blockId === span.blockId) {
+            story = target.story ?? target.start?.story ?? target.end?.story;
+          }
+        } catch { /* The body catalog remains usable without a selection read. */ }
+      }
+      const targets = new Set<string>();
+      let offset = 0;
+      let revision: string | undefined;
+      for (;;) {
+        if (disposed || mine !== generation || host?.activeEditor?.doc !== doc) return;
+        const raw = await list(span ? {
+          within: { kind: 'block', nodeType: 'paragraph', nodeId: span.blockId },
+          ...(story ? { in: story } : {}), offset, limit: 100,
+        } : undefined);
+        if (Array.isArray((raw as { stories?: unknown } | null)?.stories)) {
+          href = targetOfRid(raw, rid);
+          break;
+        }
+        if (!span) break;
+        const page = raw as { items?: unknown[]; total?: number; evaluatedRevision?: string } | null;
+        if (revision !== undefined && page?.evaluatedRevision !== undefined && revision !== page.evaluatedRevision) return;
+        revision ??= page?.evaluatedRevision;
+        for (const target of targetsOfSpan(raw, span)) targets.add(target);
+        const returned = Array.isArray(page?.items) ? page.items.length : 0;
+        offset += returned;
+        if (returned === 0 || typeof page?.total !== 'number' || offset >= page.total) break;
+      }
+      if (href === null && targets.size === 1) href = [...targets][0]!;
     } catch (error) {
       console.warn('[otzaria-word] קריאת הקישורים במסמך נכשלה', error);
       return;
     }
-    if (disposed) return;
+    if (disposed || mine !== generation || host?.activeEditor?.doc !== doc) return;
 
-    const href = targetOfRid(raw, rid);
     if (!href) {
       // „לחצתי ולא קרה כלום ולא נאמר לי למה” הוא בדיוק התסמין שהגשר נכתב
       // כדי לסגור; אם הצורה שהמנוע מחזיר תשתנה, שיישאר לפחות עקבות.
@@ -152,8 +240,10 @@ export function installOtzariaLinkClicks(
    */
   let downAt: { x: number; y: number } | null = null;
   const onMouseDown = (event: MouseEvent): void => {
+    generation += 1;
     downAt = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
   };
+  const onInput = (): void => { generation += 1; };
 
   /** מרחק שמעליו זו גרירה ולא לחיצה. רווח ליד יציבה, לא יותר. */
   const DRAG_SLOP_PX = 4;
@@ -173,17 +263,22 @@ export function installOtzariaLinkClicks(
     if (!el || el.tagName === 'A') return;
 
     const rid = el.getAttribute(RID_ATTRIBUTE);
-    if (rid) void activate(rid);
+    if (rid) void activate(rid, paintedLinkSpan(container, el));
   };
 
   container.addEventListener('mousedown', onMouseDown);
   container.addEventListener('click', onClick);
+  container.addEventListener('keydown', onInput);
+  container.addEventListener('input', onInput);
 
   return {
     dispose() {
       disposed = true;
+      generation += 1;
       container.removeEventListener('mousedown', onMouseDown);
       container.removeEventListener('click', onClick);
+      container.removeEventListener('keydown', onInput);
+      container.removeEventListener('input', onInput);
     },
   };
 }
