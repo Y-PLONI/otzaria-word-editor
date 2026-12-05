@@ -1,6 +1,6 @@
 import { paintedParagraphEnds } from './painted-lines';
 import {
-  measureAllPageTextRuns, measurePageTextRuns, visiblePageElements,
+  measureAllPageTextRuns, createPageTextRunReader, visiblePageElements,
   SETTLE_DELAYS_MS,
   type PageRectWatch, type PageTextRun, type ViewportSource,
 } from './page-ruler';
@@ -13,13 +13,14 @@ export type FormattingMarksWindow =
 /** Do not measure text outside the window, or join unrelated paragraph text. */
 export function measureFormattingMarksWindow(host: HTMLElement, reference: HTMLElement): FormattingMarksWindow {
   const endings: FormattingMarksEnd[] = [];
+  const readTextRuns = createPageTextRunReader(reference);
   for (const page of visiblePageElements(host)) {
     const mapped = paintedParagraphEnds(page);
     if (mapped === null) return { mode: 'legacy', runs: measureAllPageTextRuns(host, reference) };
     for (const end of mapped) {
       endings.push({
         nodeId: end.blockId, continuesFromPrevious: end.continuesFromPrevious,
-        runs: measurePageTextRuns(end.element, reference),
+        runs: readTextRuns(end.element),
       });
     }
   }
@@ -36,14 +37,16 @@ export function watchFormattingMarksWindow(options: {
   const { host, reference, ui, onChange } = options;
   let disposed = false;
   let frame: number | null = null;
+  let pending = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   function measureNow(): void {
     if (!disposed) onChange(measureFormattingMarksWindow(host, reference));
   }
   function schedule(): void {
-    if (disposed || frame !== null) return;
+    if (disposed || pending) return;
     if (typeof requestAnimationFrame !== 'function') { measureNow(); return; }
-    frame = requestAnimationFrame(() => { frame = null; measureNow(); });
+    pending = true;
+    frame = requestAnimationFrame(() => { pending = false; frame = null; measureNow(); });
   }
   host.addEventListener('scroll', schedule, { passive: true });
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
@@ -54,6 +57,7 @@ export function watchFormattingMarksWindow(options: {
   measureNow();
   return {
     measure() {
+      if (disposed) return;
       schedule();
       for (const timer of timers) clearTimeout(timer);
       timers.clear();

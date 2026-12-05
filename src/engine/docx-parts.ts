@@ -471,13 +471,15 @@ export async function rewriteDocxXmlParts<Context = undefined>(
  * (1.0) ועכשיו דחוסה מצהירה על מה שהיא. מקור שכבר היה 2.0 ומעלה נשאר כפי שהוא.
  */
 export async function rewriteEntry(entry: ZipEntry, content: Bytes): Promise<ZipEntry> {
-  const deflated = await deflateVerified(content);
+  // The same checksum validates the compressor and is written into the ZIP.
+  const crc = crc32(content);
+  const deflated = await deflateVerified(content, crc);
   return {
     ...entry,
     flags: entry.flags & ~ZIP_FLAG_DATA_DESCRIPTOR,
     method: deflated ? METHOD_DEFLATE : METHOD_STORED,
     versionNeeded: deflated ? Math.max(entry.versionNeeded, ZIP_VERSION_DEFLATE) : entry.versionNeeded,
-    crc: crc32(content),
+    crc,
     data: deflated ?? content,
     uncompressedSize: content.byteLength,
   };
@@ -543,16 +545,56 @@ function deflateRaw(data: Bytes): Promise<Bytes | null> {
  * `null` גם כשהדחיסה אינה קטנה מהמקור: רשומה גלויה קצרה יותר היא פשוט
  * הרשומה הנכונה.
  */
-async function deflateVerified(content: Bytes): Promise<Bytes | null> {
+async function deflateVerified(content: Bytes, expectedCrc: number): Promise<Bytes | null> {
   const deflated = await deflateRaw(content);
   if (!deflated || deflated.byteLength >= content.byteLength) return null;
 
-  const restored = await inflateRaw(deflated);
-  if (!restored || restored.byteLength !== content.byteLength || crc32(restored) !== crc32(content)) {
+  // Verify each decompressed chunk and release it immediately. Retaining all
+  // chunks and joining another full-size buffer is unnecessary for a checksum.
+  if (!await verifiesInflated(deflated, content.byteLength, expectedCrc)) {
     console.warn('[otzaria-word] הדחיסה לא שחזרה את החלק בדיוק — נכתב לא-דחוס');
     return null;
   }
   return deflated;
+}
+
+function byteStream(data: Bytes): ReadableStream<BufferSource> {
+  return new ReadableStream<BufferSource>({
+    start(controller) {
+      controller.enqueue(data);
+      controller.close();
+    },
+  });
+}
+
+/** Keep the complete compression round-trip check without retaining its output. */
+async function verifiesInflated(data: Bytes, expectedSize: number, expectedCrc: number): Promise<boolean> {
+  const Decompression = (globalThis as { DecompressionStream?: typeof DecompressionStream })
+    .DecompressionStream;
+  if (!Decompression) return false;
+
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    reader = byteStream(data).pipeThrough(new Decompression('deflate-raw')).getReader();
+    let size = 0;
+    let crc = 0xffffffff;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > expectedSize) {
+        await reader.cancel();
+        return false;
+      }
+      crc = updateCrc32(value, crc);
+    }
+    return size === expectedSize && ((crc ^ 0xffffffff) >>> 0) === expectedCrc;
+  } catch (error) {
+    console.warn('[otzaria-word] פריסת חלק מהמסמך נכשלה', error);
+    return false;
+  } finally {
+    reader?.releaseLock();
+  }
 }
 
 /** מעבירה בייטים דרך זרם-טרנספורמציה ואוספת את הפלט. `null` ומיומן על כשל. */
@@ -561,14 +603,9 @@ async function pipeThrough(
   transform: () => ReadableWritablePair<Uint8Array, BufferSource>,
   failure: string,
 ): Promise<Bytes | null> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const source = new ReadableStream<BufferSource>({
-      start(controller) {
-        controller.enqueue(data);
-        controller.close();
-      },
-    });
-    const reader = source.pipeThrough(transform()).getReader();
+    reader = byteStream(data).pipeThrough(transform()).getReader();
 
     const chunks: Uint8Array[] = [];
     let total = 0;
@@ -589,6 +626,8 @@ async function pipeThrough(
   } catch (error) {
     console.warn(`[otzaria-word] ${failure}`, error);
     return null;
+  } finally {
+    reader?.releaseLock();
   }
 }
 
@@ -879,6 +918,11 @@ let crcTable: Uint32Array | null = null;
  * זה שוב בלי למדוד.**
  */
 export function crc32(bytes: Bytes): number {
+  return (updateCrc32(bytes, 0xffffffff) ^ 0xffffffff) >>> 0;
+}
+
+/** Unfinalized CRC so verification can consume native stream chunks in order. */
+function updateCrc32(bytes: Uint8Array, crc: number): number {
   if (!crcTable) {
     crcTable = new Uint32Array(256);
     for (let i = 0; i < 256; i++) {
@@ -890,9 +934,8 @@ export function crc32(bytes: Bytes): number {
     }
   }
 
-  let crc = 0xffffffff;
   for (let i = 0; i < bytes.byteLength; i++) {
     crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
   }
-  return (crc ^ 0xffffffff) >>> 0;
+  return crc;
 }
