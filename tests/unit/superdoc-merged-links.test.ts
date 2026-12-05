@@ -15,7 +15,7 @@ class Block {
   constructor(public text: string, public atoms = new Atoms([])) {}
   get(key: string) { return key === 'text' ? this.text : key === 'atoms' ? this.atoms : undefined; }
 }
-const at = (atom: Atom) => atom.get('visibleOffset') as number;
+const at = (atom: { get(key: string): unknown }) => atom.get('visibleOffset') as number;
 const atom = (xml: string, offset = 0, more: Record<string, unknown> = {}) => new Atom({ kind: 'preserved', length: 0, xml, visibleOffset: offset, ...more });
 const target = { anchor: { paragraphId: 'p1', offset: 4 }, focus: { paragraphId: 'p1', offset: 13 } };
 const link = { url: 'otzaria://open/book/42?index=1234' };
