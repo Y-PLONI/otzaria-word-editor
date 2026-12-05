@@ -114,6 +114,11 @@ try {
     pages >= MIN_PAGES ? '' : `נדרשים לפחות ${MIN_PAGES} עמודים כדי שהמדידה תהיה משמעותית`,
   );
 
+  // Newer painters virtualize pages: the entire document may contain fewer
+  // than the historical 1000-element threshold. Keep the detector below the
+  // measured DOM size so a full-tree invalidation cannot pass vacuously.
+  const wholeTreeElements = Math.min(WHOLE_TREE_ELEMENTS, Math.ceil(elements / 2));
+
   /* ---- הקלדה תחת trace ---- */
   const tracer = await attachTracer(PORT, '__qa-typing-style-recalc');
   await tracer.start();
@@ -133,7 +138,7 @@ try {
   } else {
     const recalcs = events.filter((e) => e.name === 'UpdateLayoutTree' && e.ph === 'X' && e.ts >= from && e.ts <= to);
     const counts = recalcs.map((e) => e.args?.elementCount ?? 0).sort((a, b) => a - b);
-    const whole = recalcs.filter((e) => (e.args?.elementCount ?? 0) >= WHOLE_TREE_ELEMENTS);
+    const whole = recalcs.filter((e) => (e.args?.elementCount ?? 0) >= wholeTreeElements);
     const wholeMs = Math.round(whole.reduce((sum, e) => sum + (e.dur ?? 0), 0) / 1000);
     const median = counts.length ? counts[Math.floor(counts.length / 2)] : 0;
     const max = counts.length ? counts[counts.length - 1] : 0;
@@ -144,7 +149,7 @@ try {
       recalcs.length > 0 ? '' : 'אפס חישובים — ההקלדה לא הגיעה למסמך, או שה-trace ריק',
     );
     report[whole.length <= MAX_WHOLE_TREE_RECALCS ? 'pass' : 'fail'](
-      `אין חישוב סגנון של כל המסמך (≥ ${WHOLE_TREE_ELEMENTS} אלמנטים) בזמן הקלדה`,
+      `אין חישוב סגנון של כל המסמך (≥ ${wholeTreeElements} אלמנטים) בזמן הקלדה`,
       `${whole.length} חישובים כאלה, ${wholeMs}ms יחד`,
       whole.length <= MAX_WHOLE_TREE_RECALCS
         ? ''
