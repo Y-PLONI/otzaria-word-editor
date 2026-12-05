@@ -533,6 +533,21 @@ describe('restartListAt', () => {
     });
   });
 
+  it('restores a lost marker font even when the numbering format and text stayed the same', async () => {
+    const levels = [{ level: 0, numFmt: 'decimal', lvlText: '%1.', markerFont: 'David' }];
+    const { doc, host, calls } = fakeDoc({ styleLevels: levels });
+    const lists = (doc as { lists: Record<string, (input: unknown) => unknown> }).lists;
+    const actual = (lists.getStyle!({}) as { style: { levels: Array<Record<string, unknown>> } }).style.levels;
+    lists.restartAt = () => {
+      actual[0]!.markerFont = '';
+      return { success: true };
+    };
+    expect(await restartListAt(host, 5)).toEqual({ ok: true });
+    expect(calls.get('applyStyle')?.[0]).toMatchObject({
+      style: { levels: [{ level: 0, numFmt: 'decimal', lvlText: '%1.', markerFont: 'David' }] },
+    });
+  });
+
   it('סגנון שלא השתנה — אין כתיבה נוספת', async () => {
     const { host, calls } = fakeDoc({ styleLevels: [{ level: 0, numFmt: 'decimal', lvlText: '%1.' }] });
 

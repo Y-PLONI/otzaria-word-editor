@@ -454,7 +454,7 @@ export async function restartListAt(host: ListsTarget, startAt: number): Promise
   const after = before && typeof applyStyle === 'function' ? await readLevels(lists, item) : null;
   const lost = before && after ? before.filter((was) => {
     const now = after.find((l) => l?.level === was?.level);
-    return now !== undefined && (now.numFmt !== was.numFmt || now.lvlText !== was.lvlText);
+    return now === undefined || now.numFmt !== was.numFmt || now.lvlText !== was.lvlText || now.markerFont !== was.markerFont;
   }) : [];
   if (lost.length === 0 || typeof applyStyle !== 'function') return restarted;
 
