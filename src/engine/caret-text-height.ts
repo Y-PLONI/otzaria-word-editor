@@ -74,7 +74,7 @@ export function caretTrimRule(styleTop: string, styleHeight: string, trim: Caret
 
 /** מלבני הטקסט של השורה שבנקודה, מאוחדים לטווח אנכי אחד. */
 function inkAt(host: HTMLElement, x: number, y: number): VerticalSpan | null {
-  const doc = (host as Node).ownerDocument ?? (host as Document);
+  const doc = host.ownerDocument;
   // Hit testing identifies the painted page/line without reading the boxes of
   // every preceding line on every keystroke in a long document.
   const hits = typeof doc.elementsFromPoint === 'function' ? doc.elementsFromPoint(x, y) : [];

@@ -35,7 +35,7 @@ export interface TrackedChangesDoc {
     current?: () => MaybePromise<{ selectionTarget?: unknown } | null | undefined>;
   };
   trackChanges?: {
-    list?: (input?: Record<string, unknown>) => MaybePromise<{ items?: ChangeSummary[] } | null | undefined>;
+    list?: (input?: Record<string, unknown>) => MaybePromise<{ items?: ChangeSummary[]; total?: number; evaluatedRevision?: string } | null | undefined>;
     get?: (input: { id: string }) => MaybePromise<{ target?: { segments?: Segment[] } } | null | undefined>;
     decide?: (input: Record<string, unknown>) => MaybePromise<{ success?: boolean; failure?: { message?: string } } | null | undefined>;
   } | null;
@@ -44,15 +44,16 @@ export interface TrackedChangesDoc {
 interface Caret {
   blockId: string;
   offset: number;
+  story?: unknown;
 }
 
 function collapsedCaret(target: unknown): Caret | null {
-  const t = target as { kind?: string; start?: { blockId?: unknown; offset?: unknown }; end?: { blockId?: unknown; offset?: unknown } } | null;
+  const t = target as { kind?: string; story?: unknown; start?: { blockId?: unknown; offset?: unknown; story?: unknown }; end?: { blockId?: unknown; offset?: unknown } } | null;
   if (!t || t.kind !== 'selection' || !t.start || !t.end) return null;
   const { start, end } = t;
   if (typeof start.blockId !== 'string' || typeof start.offset !== 'number') return null;
   if (start.blockId !== end.blockId || start.offset !== end.offset) return null;
-  return { blockId: start.blockId, offset: start.offset };
+  return { blockId: start.blockId, offset: start.offset, story: t.story ?? start.story };
 }
 
 /** ה-id של השינוי שהסמן נוגע בו (כולל בקצוות שלו), או `null`. */
@@ -62,8 +63,16 @@ export async function trackedChangeAtCaret(doc: TrackedChangesDoc | null | undef
   try {
     const caret = collapsedCaret((await doc.selection.current())?.selectionTarget);
     if (!caret) return null;
-    const items = (await tc.list())?.items ?? [];
-    for (const item of items) {
+    let offset = 0;
+    let revision: string | undefined;
+    for (;;) {
+      // Filter before pagination: otherwise changes in later document pages and
+      // non-body stories never reach the caret fallback, even though they exist.
+      const page = await tc.list({ blockIds: [caret.blockId], offset, limit: 100, ...(caret.story ? { in: caret.story } : {}) });
+      if (revision !== undefined && page?.evaluatedRevision !== undefined && revision !== page.evaluatedRevision) return null;
+      revision ??= page?.evaluatedRevision;
+      const items = page?.items ?? [];
+      for (const item of items) {
       if (typeof item?.id !== 'string') continue;
       const block = item.navigationTarget?.blockId;
       if (block !== undefined && block !== caret.blockId) continue;
@@ -77,6 +86,9 @@ export async function trackedChangeAtCaret(doc: TrackedChangesDoc | null | undef
           caret.offset <= seg.range.end,
       );
       if (touches) return item.id;
+      }
+      offset += items.length;
+      if (items.length === 0 || typeof page?.total !== 'number' || offset >= page.total) break;
     }
   } catch {
     return null;

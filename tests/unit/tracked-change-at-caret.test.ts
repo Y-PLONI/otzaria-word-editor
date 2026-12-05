@@ -53,6 +53,20 @@ describe('trackedChangeAtCaret', () => {
     expect(get).toHaveBeenCalledTimes(1);
   });
 
+  it('filters by the caret block and story before paging, and checks later pages', async () => {
+    const story = { kind: 'footnote', noteId: 'n1' };
+    const { doc } = fakeDoc({ ...caretAt('b1', 11), story }, [{ id: 'tc1', blockId: 'b1', start: 5, end: 11 }]);
+    const list = vi.fn((input?: Record<string, unknown>) => input?.offset === 0
+      ? { items: [{ id: 'earlier', navigationTarget: { blockId: 'b9' } }], total: 2 }
+      : { items: [{ id: 'tc1', navigationTarget: { blockId: 'b1' } }], total: 2 });
+    doc.trackChanges.list = list;
+    expect(await trackedChangeAtCaret(doc)).toBe('tc1');
+    expect(list.mock.calls.map(([input]) => input)).toEqual([
+      { blockIds: ['b1'], in: story, offset: 0, limit: 100 },
+      { blockIds: ['b1'], in: story, offset: 1, limit: 100 },
+    ]);
+  });
+
   it('בחירה פתוחה אינה סמן', async () => {
     const range = { kind: 'selection', start: { kind: 'text', blockId: 'b1', offset: 5 }, end: { kind: 'text', blockId: 'b1', offset: 8 } };
     const { doc } = fakeDoc(range, [{ id: 'tc1', blockId: 'b1', start: 5, end: 11 }]);

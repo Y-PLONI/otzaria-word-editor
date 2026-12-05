@@ -321,7 +321,17 @@ async function runTrackDecision(decision: TrackDecision): Promise<void> {
     await cmd.run();
     return;
   }
-  const failure = await decideTrackedChange(activeDoc(), changeAtCaret.value, decision);
+  // The cached id only drives the button. Read the live caret again before a
+  // decision: a click can arrive before the asynchronous ribbon readout updates.
+  const doc = activeDoc();
+  const id = await trackedChangeAtCaret(doc);
+  if (activeDoc() !== doc || !engineMissedChange.value) return;
+  if (!id) {
+    changeAtCaret.value = null;
+    await cmd.run();
+    return;
+  }
+  const failure = await decideTrackedChange(doc, id, decision);
   changeAtCaret.value = null;
   report(failure === null ? { ok: true } : { ok: false, message: failure }, commandId);
 }
