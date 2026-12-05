@@ -87,6 +87,25 @@ try {
   const errors = (await app.messages()).filter((m) => /נכשל/.test(String(m?.text ?? m)));
   if (errors.length === 0) report.pass('בלי הודעת כשל');
   else report.fail('בלי הודעת כשל', JSON.stringify(errors));
+
+  // A partial paragraph cannot be isolated by section boundaries alone. Refuse
+  // without mutating the surrounding text or silently changing the document.
+  const beforePartial = (await app.docx())['word/document.xml'];
+  await app.js(`(async () => {
+    const sd = window.__otzariaEditor.superdoc;
+    const selection = await sd.activeEditor.doc.selection.current();
+    const point = { ...selection.selectionTarget.end, offset: 1 };
+    return sd.ui.selection.apply({ kind: 'selection', start: point, end: { ...point, offset: 2 } });
+  })()`);
+  await sleep(350);
+  await app.openMenu('עמודות');
+  await app.clickMenu('שתיים', { after: 800 });
+  const afterPartial = (await app.docx())['word/document.xml'];
+  const partialStatus = await app.status();
+  if (afterPartial === beforePartial && partialStatus.error && /פסקאות שלמות/.test(partialStatus.text)) {
+    report.pass('בחירה חלקית: סירוב מפורש בלי לשנות טקסט או מקטעים');
+  } else report.fail('בחירה חלקית: סירוב מפורש בלי לשנות טקסט או מקטעים', JSON.stringify(partialStatus));
+
 } catch (error) {
   report.fail('השער הסתיים', String(error?.stack ?? error));
 } finally {

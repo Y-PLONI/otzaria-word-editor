@@ -73,19 +73,19 @@ export async function trackedChangeAtCaret(doc: TrackedChangesDoc | null | undef
       revision ??= page?.evaluatedRevision;
       const items = page?.items ?? [];
       for (const item of items) {
-      if (typeof item?.id !== 'string') continue;
-      const block = item.navigationTarget?.blockId;
-      if (block !== undefined && block !== caret.blockId) continue;
-      const segments = (await tc.get({ id: item.id }))?.target?.segments ?? [];
-      const touches = segments.some(
-        (seg) =>
-          seg.blockId === caret.blockId &&
-          typeof seg.range?.start === 'number' &&
-          typeof seg.range?.end === 'number' &&
-          caret.offset >= seg.range.start &&
-          caret.offset <= seg.range.end,
-      );
-      if (touches) return item.id;
+        if (typeof item?.id !== 'string') continue;
+        const block = item.navigationTarget?.blockId;
+        if (block !== undefined && block !== caret.blockId) continue;
+        const segments = (await tc.get({ id: item.id }))?.target?.segments ?? [];
+        const touches = segments.some(
+          (seg) =>
+            seg.blockId === caret.blockId &&
+            typeof seg.range?.start === 'number' &&
+            typeof seg.range?.end === 'number' &&
+            caret.offset >= seg.range.start &&
+            caret.offset <= seg.range.end,
+        );
+        if (touches) return item.id;
       }
       offset += items.length;
       if (items.length === 0 || typeof page?.total !== 'number' || offset >= page.total) break;
