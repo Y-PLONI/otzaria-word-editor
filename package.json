@@ -75,7 +75,8 @@
     "check:footnote-format": "node scripts/qa/footnote-run-format-qa.mjs",
     "check:word-delete": "node scripts/qa/word-delete-qa.mjs",
     "check:dictation-safety": "node scripts/qa/dictation-safety-qa.mjs",
-    "check:columns-selection": "node scripts/qa/columns-selection-qa.mjs"
+    "check:columns-selection": "node scripts/qa/columns-selection-qa.mjs",
+    "check:at-mention": "node scripts/qa/run-all.mjs scripts/qa/at-mention-qa.mjs scripts/qa/at-mention-merged-qa.mjs"
   },
   "dependencies": {
     "superdoc": "2.37.0",

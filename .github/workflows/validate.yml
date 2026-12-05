@@ -84,6 +84,18 @@ jobs:
           NODE_OPTIONS: --experimental-websocket
         run: node scripts/qa/run-all.mjs scripts/qa/rtl-vertical-caret-qa.mjs
 
+      # Rich clipboard insertion could report success while silently omitting a
+      # link in cut/merged paragraphs. Check the actual DOCX, clicks and history.
+      - name: Browser Otzaria mention regressions
+        timeout-minutes: 10
+        env:
+          CHROME: /usr/bin/google-chrome
+          NODE_OPTIONS: --experimental-websocket
+        run: >-
+          node scripts/qa/run-all.mjs
+          scripts/qa/at-mention-qa.mjs
+          scripts/qa/at-mention-merged-qa.mjs
+
       # The shipped Assistant font and calibrated text width make this gate
       # independent of the runner's installed Hebrew/system fonts.
       - name: Browser justified last-line regressions

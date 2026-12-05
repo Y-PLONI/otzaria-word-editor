@@ -12,6 +12,7 @@ import { deriveHebrewBlankDocx } from './scripts/blank-docx';
 import { classicChunks, classicChunkFiles, classicStartupPlan } from './scripts/classic-chunks';
 import { installClassicModules } from './scripts/classic-modules';
 import { superdocJustifyFit } from './scripts/superdoc-justify-fit';
+import { superdocMergedLinks } from './scripts/superdoc-merged-links';
 
 /**
  * ל-WebView2 של Windows אין תמיכה ב-<script type="module"> מ-file:// ,
@@ -410,6 +411,7 @@ export default defineConfig({
   base: './',
   plugins: [
     superdocJustifyFit(),
+    superdocMergedLinks(),
     vue(),
     hebrewBlankDocx(),
     torahDictionaryAsset(),
