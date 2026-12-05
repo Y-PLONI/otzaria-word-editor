@@ -674,6 +674,20 @@ describe('CONTENT_PARTS', () => {
 });
 
 describe('preflightDocx', () => {
+  it('normalizes CDATA before engine import, without rewriting unrelated package parts', async () => {
+    const document = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t><![CDATA[עברית xyz & <literal>]]></w:t></w:r></w:p></w:body></w:document>';
+    const custom = '<custom><![CDATA[untouched & <data>]]></custom>';
+    const repaired = await preflightDocx(buildZip([
+      { name: 'word/document.xml', content: document, deflate: false },
+      { name: 'customXml/item1.xml', content: custom, deflate: false },
+    ]));
+    expect(repaired).not.toBeNull();
+    expect(await readDocxPart(repaired!.bytes, 'word/document.xml')).toContain('<w:t>עברית xyz &amp; &lt;literal&gt;</w:t>');
+    expect(await readDocxPart(repaired!.bytes, 'customXml/item1.xml')).toBe(custom);
+    expect(repaired!.notice).toBeNull();
+    expect(await preflightDocx(repaired!.bytes)).toBeNull();
+  });
+
   it('BOM של חלק שתוקן אינו נמחק', async () => {
     // ההבטחה בכותרת הקובץ היא „זהה למקור בכל מה שאינו התיקון עצמו”, ו-BOM הוא
     // חלק ממנה. ברירת המחדל של `TextDecoder` פושטת U+FEFF ו-`TextEncoder`
