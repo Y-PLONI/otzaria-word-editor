@@ -187,6 +187,14 @@ describe('matchBookTitle', () => {
     expect(match?.completionText).toBe('ברורה סימן א');
   });
 
+  /** „וכן פירש רש"י ” הציע „על בראשית פרק א” באמצע כל משפט. */
+  it('באמצע משפט מילה אחת מהשם אינה מספיקה', () => {
+    const context = { precedingWords: ['וכן', 'פירש', 'רש"י'], partialWord: '' };
+    expect(matchBookTitle('רש"י על בראשית', 'פרק א', context)).toBeNull();
+    expect(matchBookTitle('רש"י על בראשית', 'פרק א', { precedingWords: ['רש"י'], partialWord: '' })?.completionText)
+      .toBe('על בראשית פרק א');
+  });
+
   it('מילה שלמה שהיא רק תחילת מילה בשם אינה תואמת', () => {
     expect(matchBookTitle('משניות', null, { precedingWords: ['משנ'], partialWord: '' })).toBeNull();
   });
@@ -218,15 +226,17 @@ describe('נרמול', () => {
     expect(matchKey('ש-\u2060די')).toBe('ש-די');
   });
 
-  it('כתיב מלא וחסר מקבלים אותו מפתח סלחני', () => {
-    expect(looseKey('כול')).toBe(looseKey('כל'));
+  it('וו/יי כפולות, סופיות וגרשיים — אותו מפתח סלחני', () => {
     expect(looseKey('מצווה')).toBe(looseKey('מצוה'));
-    expect(looseKey('יעקוב')).toBe(looseKey('יעקב'));
+    expect(looseKey('ריינו')).toBe(looseKey('רינו'));
+    expect(looseKey('רש"י')).toBe(looseKey('רשי'));
   });
 
-  it('מילים קצרות שונות אינן מתאחדות', () => {
-    expect(looseKey('או')).not.toBe(looseKey('אי'));
-    expect(looseKey('הוא')).not.toBe(looseKey('היא'));
+  /** השמטת ו/י בודדות איחדה מילים שונות, ו-Tab שכתב את מה שהוקלד. */
+  it('מילים שונות ושכיחות אינן מתאחדות', () => {
+    for (const [a, b] of [['עוד', 'עד'], ['שלו', 'של'], ['אומר', 'אמר'], ['הוא', 'היא'], ['או', 'אי']]) {
+      expect(looseKey(a)).not.toBe(looseKey(b));
+    }
   });
 });
 
@@ -234,7 +244,7 @@ describe('remainderAfterTyped', () => {
   it('מדלגת על האותיות שהוקלדו ועל הניקוד שלהן', () => {
     expect(remainderAfterTyped('אָמַר דְּבָרִים', 'א')).toBe('מַר דְּבָרִים');
     expect(remainderAfterTyped('בְּרֵאשִׁ֖ית', 'בראשית')).toBe('');
-    expect(remainderAfterTyped('רש״י כאן', 'רש"')).toBe('י כאן');
+    expect(remainderAfterTyped('רש״י כאן', 'רש"י')).toBe(' כאן');
   });
 
   it('null כשהטקסט אינו מתחיל במה שהוקלד', () => {
@@ -256,7 +266,9 @@ describe('בחירה בין מופעים חוזרים', () => {
       { focus: [{ word: SECOND - 2, anchored: false }] },
     );
     expect(match?.matchedWordIndex).toBe(SECOND + 2);
-    expect(match?.text).toBe('יוחנן אין הלכה כבית שמאי');
+    // שני המופעים מסכימים על „יוחנן” בלבד, ואין עוגן שמכריע.
+    expect(match?.text).toBe('יוחנן');
+    expect(match?.confident).toBe(false);
   });
 
   it('ממשיך מהמקום שממנו המשתמש מעתיק', () => {
@@ -266,6 +278,10 @@ describe('בחירה בין מופעים חוזרים', () => {
       { focus: [{ word: SECOND + 1, anchored: true }] },
     );
     expect(match?.text).toBe('אין הלכה כבית שמאי');
+  });
+
+  it('בלי עוגן, מופעים שחלוקים על המילה הבאה — אין הצעה', () => {
+    expect(matchAtCursor(REPEATED, { precedingWords: ['רבי', 'יוחנן'], partialWord: '' })).toBeNull();
   });
 
   /** „יוחנן ה” ו„יוחנן א” — מילת הקשר אחת אינה מכריעה; לא מנחשים. */
@@ -283,11 +299,12 @@ describe('נוסח שאינו זהה', () => {
     expect(match?.text).toBe('כאן שהלכה כמותו');
   });
 
-  it('כתיב מלא במסמך מול כתיב חסר בספר', () => {
+  it('וו כפולה במסמך מול יחידה בספר — ואינה נמתחת בהחלפה', () => {
     const cache = buildSectionCache('כל המקיים מצוה אחת מטיבין לו');
-    const match = matchAtCursor(cache, { precedingWords: ['כול', 'המקיים', 'מצווה'], partialWord: '' });
+    const match = matchAtCursor(cache, { precedingWords: ['כל', 'המקיים', 'מצווה'], partialWord: '' });
     expect(match?.text).toBe('אחת מטיבין לו');
     expect(match?.contextWordsUsed).toBe(3);
+    expect(match?.exactContextWords).toBe(0);
   });
 
   it('התאמה מדויקת עדיפה על כתיב סלחני', () => {

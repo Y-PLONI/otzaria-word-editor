@@ -41,26 +41,50 @@ const QUOTES: Record<string, string> = {
 };
 const FINALS: Record<string, string> = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 
-/**
- * מפתח ההשוואה: בלי ניקוד ותווים סמויים, וגרש/גרשיים עבריים כמו הלטיניים —
- * הספר כותב „רש״י”, המקלדת מוציאה „רש"י”.
- */
-export function matchKey(word: string): string {
-  return stripDiacritics(word).replace(INVISIBLE, '').replace(/[\u05F3\u05F4\u2018\u2019\u201C\u201D]/g, (ch) => QUOTES[ch]);
+/** תו בודד כפי שהוא נמצא במפתח: גרש/גרשיים עבריים ומסולסלים כלטיניים. */
+function canonicalChar(ch: string): string {
+  return QUOTES[ch] ?? ch;
 }
 
 /**
- * מפתח סלחני לכתיב מלא/חסר: בלי גרשיים, אותיות סופיות כרגילות, ובלי ו/י
- * שאחרי האות הראשונה („כול”/„כל”, „מצווה”/„מצוה”). מילה קצרה נשארת כמות שהיא
- * („או”/„אי” אינן אותה מילה), ובמילה שהייתה מתקצרת לשתי אותיות יורדת רק ו —
- * אחרת „הוא” ו„היא” היו מתאחדות.
+ * מפתח ההשוואה: בלי ניקוד ותווים סמויים, וגרש/גרשיים עבריים כמו הלטיניים —
+ * הספר כותב „רש״י”, המקלדת מוציאה „רש"י”. מרכאות בקצוות אינן חלק מהמילה
+ * (`"שמע`), אבל גרש סוגר כן („ר'”).
+ */
+export function matchKey(word: string): string {
+  return stripDiacritics(word)
+    .replace(INVISIBLE, '')
+    .replace(/[\u05F3\u05F4\u2018\u2019\u201C\u201D]/g, canonicalChar)
+    .replace(/^['"]+/, '')
+    .replace(/"+$/, '');
+}
+
+/** כמו `matchKey` לקטע טקסט: בלי ניקוד, מרכאות אחידות ורווח יחיד. */
+export function textKey(text: string): string {
+  return stripDiacritics(text)
+    .replace(INVISIBLE, '')
+    .replace(/[\u05F3\u05F4\u2018\u2019\u201C\u201D]/g, canonicalChar)
+    .replace(/\s+/g, ' ');
+}
+
+/** הטקסט המקורי מתחילת המילה `fromWord` עד תחילת המילה `toWord`. */
+export function textBetween(cache: SectionWordCache, fromWord: number, toWord: number): string {
+  const from = cache.toOriginal[cache.words[fromWord].start];
+  const to = cache.toOriginal[cache.words[toWord].start];
+  return cache.sourceText.slice(from, to);
+}
+
+/**
+ * מפתח סלחני: בלי גרשיים, אותיות סופיות כרגילות, ו„וו”/„יי” כפולות כיחידות
+ * („מצווה”/„מצוה”, „ריינו”/„רינו”). בכוונה לא יותר: השמטת ו/י בודדות איחדה
+ * מילים שונות ושכיחות („עוד”/„עד”, „שלו”/„של”, „אומר”/„אמר”).
  */
 export function looseKey(word: string): string {
-  const key = matchKey(word).replace(/['"]/g, '').replace(/[ךםןףץ]/g, (ch) => FINALS[ch]);
-  if (key.length < 3) return key;
-  const head = key.slice(0, 1);
-  const both = head + key.slice(1).replace(/[וי]/g, '');
-  return both.length >= 3 ? both : head + key.slice(1).replace(/ו/g, '');
+  return matchKey(word)
+    .replace(/['"]/g, '')
+    .replace(/[ךםןףץ]/g, (ch) => FINALS[ch])
+    .replace(/וו/g, 'ו')
+    .replace(/יי/g, 'י');
 }
 
 /**
@@ -76,7 +100,7 @@ export function remainderAfterTyped(text: string, typed: string): string | null 
   };
   for (const letter of letters) {
     skipMarks();
-    if (i >= text.length || matchKey(text[i]) !== letter) return null;
+    if (i >= text.length || canonicalChar(text[i]) !== letter) return null;
     i += 1;
   }
   if (letters !== '') {
@@ -208,6 +232,16 @@ export interface BookCompletionMatch extends WordSlice {
    * שהן הייתה משאירה משפט חצי־מנוקד.
    */
   contextWordsUsed: number;
+  /**
+   * כמה ממילות ההקשר, מהקרובה לסמן אחורה, תאמו **בדיוק**. רק עליהן מותר
+   * למתוח את ההחלפה: מילה שתאמה בכתיב סלחני היא מה שהמשתמש בחר לכתוב.
+   */
+  exactContextWords: number;
+  /**
+   * המקור זוהה בוודאות: ההמשך של ההשלמה הקודמת, או מופע יחיד. אחרת ההצעה
+   * קוצצה למשותף בין המופעים, ואין להמשיך ממנה ב-Tab הבא מופע שרירותי.
+   */
+  confident: boolean;
 }
 
 /**
@@ -267,6 +301,8 @@ interface Candidate {
   target: number;
   /** 2 לכל מילה זהה, 1 לכל מילה שתאמה רק בכתיב סלחני. */
   quality: number;
+  /** מילות ההקשר הזהות ברצף מהסוף. */
+  exactTail: number;
   /** סמוך אחרי ההשלמה האחרונה — המשתמש ממשיך להעתיק מאותו מקום. */
   near: boolean;
   cost: number;
@@ -286,8 +322,8 @@ function focusCost(target: number, focus: MatchFocus | null | undefined): { cost
 }
 
 function better(a: Candidate, b: Candidate): boolean {
-  if (a.near !== b.near) return a.near;
   if (a.quality !== b.quality) return a.quality > b.quality;
+  if (a.near !== b.near) return a.near;
   if (a.bookIndex !== b.bookIndex) return a.bookIndex < b.bookIndex;
   return a.cost < b.cost;
 }
@@ -311,8 +347,9 @@ function wordQuality(keys: WordKeys, index: number, query: string, queryLoose: s
  * כלשהי כמעט בכל ספר, ובחמישה ספרים פתוחים זה היה בדיוק „אין קשר בין מה שהוא
  * מציע לנכתב” — קטע אקראי מספר שהמשתמש אינו מעתיק ממנו.
  *
- * כשההקשר חלש (מילה אחת או פחות) ואין המשך ודאי, מוצגות רק המילים שכל
- * המופעים מסכימים עליהן: עדיף מילה אחת נכונה מחמש שגויות.
+ * כשהמקור אינו ודאי (כמה מופעים, ואף אחד אינו ההמשך של ההשלמה הקודמת),
+ * מוצגות רק המילים שכל המופעים מסכימים עליהן — ואם הם חלוקים כבר על המילה
+ * הבאה, אין הצעה: עדיף לא להציע מאשר לנחש.
  */
 export function matchAcrossBooks(
   caches: readonly SectionWordCache[],
@@ -344,6 +381,7 @@ export function matchAcrossBooks(
       const focus = options.focus?.[bookIndex];
       for (let w = 0; w + contextLen < keys.length; w += 1) {
         let quality = 0;
+        let exactTail = 0;
         for (let k = 0; k < contextLen; k += 1) {
           const q = wordQuality(keys, w + k, queryWords[offset + k], queryLoose[offset + k]);
           if (q < 0) {
@@ -351,6 +389,7 @@ export function matchAcrossBooks(
             break;
           }
           quality += q;
+          exactTail = q === 2 ? exactTail + 1 : 0;
         }
         if (quality < 0) continue;
         const target = w + contextLen;
@@ -358,37 +397,45 @@ export function matchAcrossBooks(
           if (!keys.strict[target].startsWith(partial)) continue;
           quality += 2;
         }
-        const candidate: Candidate = { bookIndex, target, quality, ...focusCost(target, focus) };
+        const candidate: Candidate = { bookIndex, target, quality, exactTail, ...focusCost(target, focus) };
         candidates.push(candidate);
         if (best === null || better(candidate, best)) best = candidate;
       }
     }
     if (best === null) continue;
 
-    const count = best.near || contextLen >= 2
-      ? wordsToShow
-      : agreedWords(allKeys, best, candidates, wordsToShow);
-    const slice = sliceWords(caches[best.bookIndex], best.target, count);
+    const winner = best;
+    const rivals = candidates.filter((other) => other !== winner && other.quality === winner.quality);
+    const confident = winner.near || rivals.length === 0;
+    const count = confident ? wordsToShow : agreedWords(allKeys, winner, rivals, wordsToShow);
+    // המופעים חלוקים כבר על המילה הבאה: הקשר קצר יותר רק יגדיל את המחלוקת.
+    if (count === 0) return null;
+    const slice = sliceWords(caches[winner.bookIndex], winner.target, count);
     if (!slice) continue;
     return {
-      bookIndex: best.bookIndex,
-      match: { ...slice, matchedWordIndex: best.target, contextWordsUsed: contextLen },
+      bookIndex: winner.bookIndex,
+      match: {
+        ...slice,
+        matchedWordIndex: winner.target,
+        contextWordsUsed: contextLen,
+        exactContextWords: winner.exactTail,
+        confident,
+      },
     };
   }
   return null;
 }
 
-/** כמה מילים מהמועמד הנבחר זהות בכל המועמדים באותה רמת איכות. לפחות 1. */
+/** כמה מילים מהמועמד הנבחר זהות בכל המתחרים. 0 = חלוקים על המילה הבאה. */
 function agreedWords(
   allKeys: readonly WordKeys[],
   best: Candidate,
-  candidates: readonly Candidate[],
+  rivals: readonly Candidate[],
   wordsToShow: number,
 ): number {
   const own = allKeys[best.bookIndex];
   let agreed = wordsToShow;
-  for (const other of candidates) {
-    if (other === best || other.quality !== best.quality) continue;
+  for (const other of rivals) {
     const keys = allKeys[other.bookIndex];
     let n = 0;
     while (n < agreed && best.target + n < own.length && other.target + n < keys.length &&
@@ -396,9 +443,9 @@ function agreedWords(
       n += 1;
     }
     agreed = n;
-    if (agreed <= 1) break;
+    if (agreed === 0) break;
   }
-  return Math.max(1, agreed);
+  return agreed;
 }
 
 /** התאמת שם הספר הנוכחי + מיקום, כשהמשתמש מתחיל להקליד את שם הספר. */
@@ -415,7 +462,7 @@ const MIN_TITLE_QUERY_LETTERS = 3;
  * ההשוואה על התווים המקוריים (בלי מיפוי `toOriginal`) — פשוט ומספיק.
  *
  * השאילתה היא המילים האחרונות שהוקלדו (מהארוכה לקצרה), ולא כל השורה: כך
- * „כמבואר במשנה ברו” משלים גם באמצע משפט.
+ * „כמבואר משנה ברו” משלים גם באמצע משפט — אבל רק משתי מילים מהשם.
  */
 export function matchBookTitle(
   currentBook: string,
@@ -430,6 +477,8 @@ export function matchBookTitle(
   const partial = matchKey(context.partialWord).trim();
 
   for (let k = Math.min(typed.length, titleWords); k >= 0; k -= 1) {
+    // באמצע משפט מילה אחת אינה ציטוט: „פירש רש"י ” אינו „רש"י על בראשית”.
+    if (k < typed.length && k + (partial === '' ? 0 : 1) < 2) continue;
     const parts = typed.slice(typed.length - k);
     if (partial !== '') parts.push(partial);
     const query = parts.join(' ');

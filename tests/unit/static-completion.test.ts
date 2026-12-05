@@ -66,7 +66,7 @@ describe('matchStaticCompletion', () => {
 
   it('גרשיים מהמקלדת תואמים גרשיים עבריים ברשימה', () => {
     const index = buildStaticIndex('authors', ['רש״י על התורה']);
-    expect(matchStaticCompletion([index], { precedingWords: [], partialWord: 'רש"' })?.text).toBe('רש״י על התורה');
+    expect(matchStaticCompletion([index], { precedingWords: [], partialWord: 'רש"י' })?.text).toBe('רש״י על התורה');
   });
 
   it('הקשר מכוון את ההתאמה לרשומה הנכונה', () => {
