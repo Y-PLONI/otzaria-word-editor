@@ -34,7 +34,8 @@ const NEXT_ENTRY_WORD = 'שאין';
 
 /** מהרשימה השנייה, ועם פסיק — כדי שגם ה-fallback וגם הפיסוק ייבדקו. */
 const AUTHOR_PARTIAL = 'גב';
-const AUTHOR = 'גבאי, מאיר בן יחזקאל';
+/** „גבאי, מאיר בן יחזקאל”, בלי „גב” שכבר הוקלד. */
+const AUTHOR_GHOST = 'אי, מאיר בן יחזקאל';
 
 const report = createReport('שער השלמה מרשימות סטטיות', { strict: true });
 const app = await openApp({ name: 'static-completion', port: PORT });
@@ -108,8 +109,9 @@ try {
 
     const ghost = await ghostText();
     log('ghost:', JSON.stringify(ghost));
-    if (ghost.trim() === 'השתיה') report.pass('ה-ghost מציג את ההשלמה');
-    else report.fail('ה-ghost מציג את ההשלמה', `הוצג ${JSON.stringify(ghost)} במקום „השתיה”`);
+    // ההמשך בלבד: „הש” כבר הוקלד.
+    if (ghost.trim() === 'תיה') report.pass('ה-ghost מציג את ההשלמה');
+    else report.fail('ה-ghost מציג את ההשלמה', `הוצג ${JSON.stringify(ghost)} במקום „תיה”`);
 
     /*
      * ובלי `return` שלפניה: הטענה על החציה חייבת להיבדק גם — ובעיקר — כשמה
@@ -156,9 +158,35 @@ try {
 
     const ghost = await ghostText();
     log('ghost:', JSON.stringify(ghost));
-    if (ghost.trim() === AUTHOR) report.pass('ההשלמה מרשימת המחברים', 'כולל הפסיק');
-    else report.fail('ההשלמה מרשימת המחברים', `הוצג ${JSON.stringify(ghost)} במקום „${AUTHOR}”`);
+    if (ghost.trim() === AUTHOR_GHOST) report.pass('ההשלמה מרשימת המחברים', 'כולל הפסיק');
+    else report.fail('ההשלמה מרשימת המחברים', `הוצג ${JSON.stringify(ghost)} במקום „${AUTHOR_GHOST}”`);
   });
+
+  for (const scenario of [
+    { typed: 'אבן שאין', ghost: ' לה הופכין', expected: 'אבן שאין לה הופכין' },
+    { typed: 'אבן שאין:', ghost: ' לה הופכין', expected: 'אבן שאין: לה הופכין' },
+    { typed: 'אבן שאין: ', ghost: 'לה הופכין', expected: 'אבן שאין: לה הופכין' },
+  ]) {
+    await step(`רווחי השלמה: ${scenario.typed}`, async () => {
+      await clearDoc();
+      await app.caretPara(0);
+      await app.type(scenario.typed);
+      await app.sleep(1_200);
+      const shown = await ghostText();
+      if (shown === scenario.ghost) report.pass(`ghost אחרי ${scenario.typed}`);
+      else report.fail(`ghost אחרי ${scenario.typed}`, `הוצג ${JSON.stringify(shown)} במקום ${JSON.stringify(scenario.ghost)}`);
+
+      await app.press('Tab', 'Tab', 9, 0);
+      await app.sleep(900);
+      const accepted = (await docText()).replace(/\r?\n/g, '');
+      if (accepted === scenario.expected) report.pass(`מסמך אחרי ${scenario.typed}`);
+      else report.fail(`מסמך אחרי ${scenario.typed}`, `נכתב ${JSON.stringify(accepted)} במקום ${JSON.stringify(scenario.expected)}`);
+      await app.type('x');
+      const typedAfter = (await docText()).replace(/\r?\n/g, '');
+      if (typedAfter === `${scenario.expected}x`) report.pass(`סמן אחרי ${scenario.typed}`);
+      else report.fail(`סמן אחרי ${scenario.typed}`, `המסמך אחרי הקלדה: ${JSON.stringify(typedAfter)}`);
+    });
+  }
 
   await step('תגית ה-script אינה נשארת', async () => {
     const state = await assetState();

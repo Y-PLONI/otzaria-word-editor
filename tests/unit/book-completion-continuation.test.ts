@@ -145,7 +145,7 @@ async function tab() {
 describe('book completion continuation', () => {
   it('keeps the selected background source across Tab keyup and repeated Tab', async () => {
     const { state, apply } = await start();
-    expect(ghost()).toBe('seed common1 common2 common3 common4');
+    expect(ghost()).toBe('eed common1 common2 common3 common4');
 
     await tab();
     expect(state.text).toBe('unique seed common1 common2 common3 common4');
@@ -238,10 +238,13 @@ describe('book completion continuation', () => {
     state.caret = state.text.length;
     container.dispatchEvent(new Event('input'));
     await vi.advanceTimersByTimeAsync(200);
-    expect(ghost()).toBe('common2 common3 common4 Aunique Aend');
+    // Both books continue 'common1' alike up to common4; only that is offered.
+    expect(ghost()).toBe('ommon2 common3 common4');
 
     await tab();
-    expect(state.text).toBe(PRIMARY);
+    expect(state.text).toBe('common1 common2 common3 common4');
+    // The books disagree on the next word, and Tab chose neither: no guess.
+    expect(ghost()).toBe('');
   });
 
   it('clears the continuation as soon as the user points elsewhere', async () => {
@@ -322,7 +325,7 @@ describe('book completion continuation', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(doc.insert).not.toHaveBeenCalled();
     expect(state.text).toBe('unique s');
-    expect(ghost()).toBe('seed replacement text');
+    expect(ghost()).toBe('eed replacement text');
   });
 
   it('does not insert after the text changes at the same caret without an input event', async () => {
@@ -366,24 +369,128 @@ describe('book completion continuation', () => {
     expect(ghost()).toBe('');
   });
 
-  it('does not reoffer a non-book completion on Tab keyup', async () => {
-    reader.staticMatch.mockReturnValue({ text: 'known phrase' });
-    const { state } = await start('known p');
-    expect(ghost()).toBe('known phrase');
+  /** A loose-spelling context word is the user's own; Tab must not rewrite it. */
+  it('keeps a context word that matched only by loose spelling', async () => {
+    reader.text = { primary: 'ויהי מצוה גדולה לשמוע', background: '' };
+    const { state } = await start('ויהי מצווה ג');
+    expect(ghost()).toBe('דולה לשמוע');
     await tab();
-    expect(state.text).toBe('known known phrase');
+    expect(state.text).toBe('ויהי מצווה גדולה לשמוע');
+  });
+
+  /** The ghost shows ': אל', so Tab must keep the colon too. */
+  it('keeps punctuation typed before the caret', async () => {
+    reader.text = { primary: 'ויאמר משה אל העם אל תיראו', background: '' };
+    const { state } = await start('ויאמר משה:');
+    expect(ghost()).toBe(' אל העם אל תיראו');
+    await tab();
+    expect(state.text).toBe('ויאמר משה: אל העם אל תיראו');
+  });
+
+  it('does not duplicate an opening quote from the book', async () => {
+    reader.text = { primary: 'אמר "שמע ישראל" כאן', background: '' };
+    const { state } = await start('אמר "שמ');
+    expect(ghost()).toBe('ע ישראל" כאן');
+    await tab();
+    expect(state.text).toBe('אמר "שמע ישראל" כאן');
+  });
+
+  it('offers nothing with the caret inside an existing word', async () => {
+    const fixture = fakeDoc('unique seed');
+    fixture.state.caret = 'unique s'.length;
+    handle = installBookCompletion(container, fixture.host);
+    await vi.advanceTimersByTimeAsync(1);
+    container.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(ghost()).toBe('');
+  });
+
+  /** The title remainder replaced the typed prefix: 'Pri' + Tab gave 'mary Book'. */
+  it('inserts the book-title remainder after the typed letters', async () => {
+    const { state } = await start('Pri');
+    expect(ghost()).toBe('mary Book');
+    await tab();
+    expect(state.text).toBe('Primary Book');
+  });
+
+  it('does not offer the book title for fewer than three letters', async () => {
+    await start('Pr');
+    expect(ghost()).toBe('');
+  });
+
+  it('does not reoffer a non-book completion on Tab keyup', async () => {
+    reader.staticMatch.mockReturnValue({ text: 'phrase' });
+    const { state } = await start('known p');
+    expect(ghost()).toBe('hrase');
+    await tab();
+    expect(state.text).toBe('known phrase');
+    expect(ghost()).toBe('');
+  });
+});
+
+describe('completion word separators', () => {
+  it.each([
+    { source: 'שלום עולם גדול', typed: 'שלום', ghost: ' עולם גדול', result: 'שלום עולם גדול' },
+    { source: 'שָׁלוֹם עוֹלָם גָּדוֹל', typed: 'שלום', ghost: ' עוֹלָם גָּדוֹל', result: 'שָׁלוֹם עוֹלָם גָּדוֹל' },
+    { source: 'יש מצוה גדולה לשמוע', typed: 'יש מצווה גדולה', ghost: ' לשמוע', result: 'יש מצווה גדולה לשמוע' },
+    { source: 'יש מצוה גדולה לשמוע', typed: 'יש מצווה גד', ghost: 'ולה לשמוע', result: 'יש מצווה גדולה לשמוע' },
+    { source: 'אמר משה אל העם', typed: 'אמר משה:', ghost: ' אל העם', result: 'אמר משה: אל העם' },
+    { source: 'אמר משה אל העם', typed: 'אמר משה: ', ghost: 'אל העם', result: 'אמר משה: אל העם' },
+  ])('book: $typed → $result', async ({ source, typed, ghost: suffix, result }) => {
+    reader.text = { primary: source, background: '' };
+    const { state } = await start(typed);
+    expect(ghost()).toBe(suffix);
+    await tab();
+    expect(state.text).toBe(result);
+    expect(state.caret).toBe(result.length);
+  });
+
+  it.each([
+    { typed: 'שלום', completion: 'שלום עולם', ghost: ' עולם', result: 'שלום עולם' },
+    { typed: 'אבן שאין', completion: 'שאין לה הופכין', ghost: ' לה הופכין', result: 'אבן שאין לה הופכין' },
+    { typed: 'אבן שא', completion: 'שאין לה הופכין', ghost: 'ין לה הופכין', result: 'אבן שאין לה הופכין' },
+    { typed: 'אבן שאין:', completion: 'לה הופכין', ghost: ' לה הופכין', result: 'אבן שאין: לה הופכין' },
+    { typed: 'אבן שאין: ', completion: 'לה הופכין', ghost: 'לה הופכין', result: 'אבן שאין: לה הופכין' },
+  ])('static: $typed → $result', async ({ typed, completion, ghost: suffix, result }) => {
+    reader.text = { primary: '', background: '' };
+    reader.staticMatch.mockReturnValue({ text: completion });
+    const { state } = await start(typed);
+    expect(ghost()).toBe(suffix);
+    await tab();
+    expect(state.text).toBe(result);
+    expect(state.caret).toBe(result.length);
+  });
+
+  it.each([
+    { typed: 'משנ', ref: null, ghost: 'ה ברורה', result: 'משנה ברורה' },
+    { typed: 'משנה ', ref: null, ghost: 'ברורה', result: 'משנה ברורה' },
+    { typed: 'משנה:', ref: null, ghost: ' ברורה', result: 'משנה: ברורה' },
+    { typed: 'משנה: ', ref: null, ghost: 'ברורה', result: 'משנה: ברורה' },
+    { typed: 'משנה ברורה', ref: 'סימן א', ghost: ' סימן א', result: 'משנה ברורה סימן א' },
+    { typed: 'משנה ברורה ', ref: 'סימן א', ghost: 'סימן א', result: 'משנה ברורה סימן א' },
+    { typed: 'משנה ברורה:', ref: 'סימן א', ghost: ' סימן א', result: 'משנה ברורה: סימן א' },
+    { typed: 'משנה ברורה: ', ref: 'סימן א', ghost: 'סימן א', result: 'משנה ברורה: סימן א' },
+  ])('title: $typed → $result', async ({ typed, ref, ghost: suffix, result }) => {
+    reader.text = { primary: '', background: '' };
+    reader.state.currentBook = 'משנה ברורה';
+    reader.state.currentRef = ref;
+    const { state } = await start(typed);
+    expect(ghost()).toBe(suffix);
+    await tab();
+    expect(state.text).toBe(result);
+    expect(state.caret).toBe(result.length);
     expect(ghost()).toBe('');
   });
 });
 
 describe('completion caret placement', () => {
   it('places the caret after a static completion even when insertion preserves it', async () => {
-    reader.staticMatch.mockReturnValue({ text: 'known phrase' });
+    reader.staticMatch.mockReturnValue({ text: 'phrase' });
     const { state, apply } = await start('known p');
     state.moveCaretOnInsert = 'never';
 
     await tab();
-    expect(state.text).toBe('known known phrase');
+    expect(state.text).toBe('known phrase');
     expect(state.caret).toBe(state.text.length);
     expect(apply).toHaveBeenCalledTimes(1);
     expect(ghost()).toBe('');

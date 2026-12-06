@@ -34,7 +34,7 @@
  * אין המשך: מה שהמשתמש רוצה הוא הביטוי השלם או השם השלם, וקיצוץ באמצע היה
  * משאיר אותו בלי דרך להשלים את השאר. הרשומה הארוכה כאן היא 10 מילים.
  */
-import { hasEnoughSignal, normalizeTypedWord, type TypedContext } from './book-completion';
+import { hasEnoughSignal, matchKey, type TypedContext } from './book-completion';
 import { WORD_INNER } from './word-selection';
 
 const WORD_RUN = new RegExp(`(?:${WORD_INNER.source})+`, 'gu');
@@ -113,7 +113,7 @@ export function buildStaticIndex(name: string, sourceEntries: readonly string[])
     }
 
     const spans = runs.map((run) => ({ start: run.index ?? 0, end: (run.index ?? 0) + run[0].length }));
-    const words = runs.map((run) => normalizeTypedWord(run[0]));
+    const words = runs.map((run) => matchKey(run[0]).trim());
     const entryIndex = entries.length;
     entries.push({ text, words, spans });
 
@@ -146,9 +146,9 @@ export interface StaticMatchOptions {
   /** כמה מילות הקשר קודמות לנסות, מהארוך לקצר. ברירת מחדל 3. */
   maxContextWords?: number;
   /**
-   * אורך מזערי למילה חלקית שאין לפניה שום הקשר תואם. ברירת מחדל 2 — ולא 3
-   * כמו בספר: רשומה כאן היא ביטוי מוכר או שם, ושתי אותיות בראשו הן אות
-   * מספקת. בספר, שהוא טקסט רץ, שתי אותיות תואמות עשרות מקומות.
+   * אורך מזערי למילה חלקית שאין לפניה שום הקשר תואם. ברירת מחדל 3: בשתי
+   * אותיות („אב”, „רב”) כמעט כל מילה עברית פתחה ביטוי או שם, וה-ghost הופיע
+   * באמצע הקלדה רגילה.
    */
   minStandalonePartial?: number;
 }
@@ -163,13 +163,13 @@ export function matchStaticCompletion(
   options: StaticMatchOptions = {},
 ): StaticMatch | null {
   const maxContextWords = options.maxContextWords ?? 3;
-  const minStandalone = options.minStandalonePartial ?? 2;
+  const minStandalone = options.minStandalonePartial ?? 3;
 
   const queryWords = context.precedingWords
-    .map(normalizeTypedWord)
+    .map((word) => matchKey(word).trim())
     .filter((word) => word !== '')
     .slice(-maxContextWords);
-  const partial = normalizeTypedWord(context.partialWord);
+  const partial = matchKey(context.partialWord).trim();
 
   /*
    * אורך ההקשר הוא הלולאה החיצונית, והמקור הפנימית — ולא להפך.
@@ -191,6 +191,14 @@ export function matchStaticCompletion(
   return null;
 }
 
+/**
+ * כל הרשומות שתואמות; כשהן חלוקות, רק המילים המשותפות לכולן. עד עכשיו נבחרה
+ * הרשומה הראשונה בדלי — „אבן ש” הציע „שאין לה הופכין” כשהמשתמש התכוון
+ * ל„שואבת”, בלי שום אות שמבדילה ביניהן.
+ *
+ * בלי הקשר רק מילה ראשונה של רשומה, ועם מילת הקשר אחת — רק כשהיא הראשונה:
+ * „הכ” באמצע שם מחבר („...הכהן (בעל הקצות)”) אינו כוונה לצטט אותו.
+ */
 function matchInIndex(index: StaticIndex, contextWords: readonly string[], partial: string): StaticMatch | null {
   const anchor = contextWords.length > 0 ? contextWords[0]! : partial;
   if (anchor === '') return null;
@@ -198,9 +206,12 @@ function matchInIndex(index: StaticIndex, contextWords: readonly string[], parti
   const bucket = index.byPrefix.get(anchor.slice(0, 2));
   if (!bucket) return null;
 
+  const found: { entry: StaticEntry; target: number }[] = [];
+  const seen = new Set<string>();
   for (const position of bucket) {
     const entry = index.entries[entryOf(position)]!;
     const at = wordOf(position);
+    if (contextWords.length < 2 && at !== 0) continue;
 
     let matches = true;
     for (let k = 0; k < contextWords.length; k += 1) {
@@ -215,15 +226,44 @@ function matchInIndex(index: StaticIndex, contextWords: readonly string[], parti
     // ההשלמה חייבת להיות בתוך אותה רשומה. זה הגבול שהמסלול הקודם איבד.
     if (target >= entry.words.length) continue;
     if (partial !== '' && !entry.words[target]!.startsWith(partial)) continue;
-
-    /*
-     * עד סוף **הטקסט**, ולא עד סוף המילה האחרונה. נמדד: „בן יוסף הכ” החזיר
-     * „הכהן (בעל הקצות” — הסוגר שאחרי המילה האחרונה נחתך, ומה שנכתב למסמך
-     * היה סוגריים לא מאוזנים. 58 מקרים כאלה בנתונים.
-     */
-    const text = dropOrphanClosers(entry.text.slice(entry.spans[target]!.start));
-    if (text === '') continue;
-    return { text, contextWordsUsed: contextWords.length, source: index.name };
+    const key = entry.words.slice(target).join(' ');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    found.push({ entry, target });
   }
-  return null;
+  if (found.length === 0) return null;
+
+  const { entry, target } = found[0]!;
+  let agreed = entry.words.length - target;
+  for (const other of found.slice(1)) {
+    let n = 0;
+    while (n < agreed && other.entry.words[other.target + n] === entry.words[target + n]) n += 1;
+    agreed = n;
+  }
+  if (agreed === 0) return null;
+
+  /*
+   * עד סוף **הטקסט**, ולא עד סוף המילה האחרונה. נמדד: „בן יוסף הכ” החזיר
+   * „הכהן (בעל הקצות” — הסוגר שאחרי המילה האחרונה נחתך, ומה שנכתב למסמך
+   * היה סוגריים לא מאוזנים. 58 מקרים כאלה בנתונים.
+   */
+  const last = target + agreed - 1;
+  const end = last === entry.words.length - 1 ? entry.text.length : entry.spans[last]!.end;
+  const text = balanced(entry.text.slice(entry.spans[target]!.start, end));
+  if (text === '') return null;
+  return { text, contextWordsUsed: contextWords.length, source: index.name };
+}
+
+/** בלי סוגר יתום, ובלי פותח שנשאר פתוח אחרי קיצוץ למילים המשותפות. */
+function balanced(text: string): string {
+  const closed = dropOrphanClosers(text);
+  let depth = 0;
+  let openAt = -1;
+  for (let i = 0; i < closed.length; i += 1) {
+    if (closed[i] === '(') {
+      if (depth === 0) openAt = i;
+      depth += 1;
+    } else if (closed[i] === ')') depth -= 1;
+  }
+  return (depth > 0 ? closed.slice(0, openAt) : closed).replace(/[\s,;:]+$/u, '');
 }

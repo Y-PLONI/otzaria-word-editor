@@ -211,7 +211,7 @@ const dictationTooltip = computed(() => {
  */
 const bookCompletionTooltip = computed(() => {
   if (!sdkAvailable) return OUTSIDE_OTZARIA;
-  return 'בזמן הקלדה, אם הטקסט תואם את הספר הפתוח בקורא — Tab משלים 5 מילים מהמקור';
+  return 'בזמן הקלדה, אם הטקסט תואם את הספר הפתוח בקורא — Tab משלים עד 5 מילים מהמקור';
 });
 </script>
 

@@ -31,12 +31,42 @@ const match = (precedingWords: string[], partialWord: string) =>
   matchStaticCompletion(sources, { precedingWords, partialWord });
 
 describe('matchStaticCompletion', () => {
-  it('משלימה מילה חלקית בלי הקשר, משתי אותיות', () => {
-    expect(match([], 'אב')?.text).toBe('אבן השתיה');
+  it('משלימה מילה חלקית בלי הקשר, משלוש אותיות', () => {
+    expect(match([], 'עזר')).toBeNull();
+    expect(matchStaticCompletion([authors], { precedingWords: [], partialWord: 'אבן' })?.text).toBe('אבן');
   });
 
-  it('אות אחת בלי הקשר אינה מספיקה', () => {
+  /** בשתי אותיות כמעט כל מילה עברית פתחה ביטוי, וה-ghost קפץ באמצע הקלדה. */
+  it('אות אחת או שתיים בלי הקשר אינן מספיקות', () => {
     expect(match([], 'א')).toBeNull();
+    expect(match([], 'אב')).toBeNull();
+  });
+
+  /** „אבן ש” — שלוש רשומות, ואין אות שמבדילה ביניהן. */
+  it('רשומות חלוקות — רק המשותף להן, ובלי ניחוש', () => {
+    expect(match([], 'אבן')?.text).toBe('אבן');
+    expect(match(['אבן'], 'ש')).toBeNull();
+    expect(match(['אבן'], 'שא')?.text).toBe('שאין לה הופכין');
+  });
+
+  /** „הכ” באמצע שם מחבר אינו כוונה לצטט אותו. */
+  it('בלי הקשר, או עם מילת הקשר אחת, רק מתחילת רשומה', () => {
+    const index = buildStaticIndex('authors', ['אריה ליב בן יוסף הכהן (בעל הקצות)']);
+    expect(matchStaticCompletion([index], { precedingWords: [], partialWord: 'הכה' })).toBeNull();
+    expect(matchStaticCompletion([index], { precedingWords: ['יוסף'], partialWord: 'הכ' })).toBeNull();
+    expect(matchStaticCompletion([index], { precedingWords: [], partialWord: 'ארי' })?.text).toBe(
+      'אריה ליב בן יוסף הכהן (בעל הקצות)',
+    );
+  });
+
+  it('קיצור למשותף אינו משאיר סוגר פתוח', () => {
+    const index = buildStaticIndex('authors', ['פלוני (בעל ספר א)', 'פלוני (בעל ספר ב)']);
+    expect(matchStaticCompletion([index], { precedingWords: [], partialWord: 'פלו' })?.text).toBe('פלוני');
+  });
+
+  it('גרשיים מהמקלדת תואמים גרשיים עבריים ברשימה', () => {
+    const index = buildStaticIndex('authors', ['רש״י על התורה']);
+    expect(matchStaticCompletion([index], { precedingWords: [], partialWord: 'רש"י' })?.text).toBe('רש״י על התורה');
   });
 
   it('הקשר מכוון את ההתאמה לרשומה הנכונה', () => {
@@ -58,7 +88,7 @@ describe('matchStaticCompletion', () => {
    */
   it('סוגר שאחרי המילה האחרונה אינו נחתך', () => {
     const withParens = buildStaticIndex('authors', ['אריה ליב בן יוסף הכהן (בעל הקצות)']);
-    expect(matchStaticCompletion([withParens], { precedingWords: ['יוסף'], partialWord: 'הכ' })?.text).toBe(
+    expect(matchStaticCompletion([withParens], { precedingWords: ['בן', 'יוסף'], partialWord: 'הכ' })?.text).toBe(
       'הכהן (בעל הקצות)',
     );
   });

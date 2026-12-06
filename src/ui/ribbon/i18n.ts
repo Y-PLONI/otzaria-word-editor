@@ -594,8 +594,8 @@ const EN: Readonly<Record<string, string>> = {
   'עצירת ההקלטה אחרי המשפט האחרון': 'Stop dictating after the last sentence',
   'הקלדה בדיבור במיקום הסמן. הזיהוי נעשה במחשב, בלי אינטרנט':
     'Type by voice at the cursor. Recognition runs on this computer, offline',
-  'בזמן הקלדה, אם הטקסט תואם את הספר הפתוח בקורא — Tab משלים 5 מילים מהמקור':
-    'While typing, if the text matches the book open in the reader — Tab completes five words from the source',
+  'בזמן הקלדה, אם הטקסט תואם את הספר הפתוח בקורא — Tab משלים עד 5 מילים מהמקור':
+    'While typing, if the text matches the book open in the reader — Tab completes up to five words from the source',
   'יש לפתוח מסמך תחילה': 'Open a document first',
 
   // ── לשונית „מפתחים” ────────────────────────────────────────────────
