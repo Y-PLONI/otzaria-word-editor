@@ -63,12 +63,16 @@ jobs:
         continue-on-error: true
         env:
           CHROME: /usr/bin/google-chrome
+          # ‏.nvmrc הוא Node 20, שאין בו WebSocket גלובלי (scripts/cdp.mjs נשען עליו).
+          NODE_OPTIONS: --experimental-websocket
         run: npm run check:boot
 
       - name: Check font gate (advisory)
         continue-on-error: true
         env:
           CHROME: /usr/bin/google-chrome
+          # ‏.nvmrc הוא Node 20, שאין בו WebSocket גלובלי (scripts/cdp.mjs נשען עליו).
+          NODE_OPTIONS: --experimental-websocket
         run: npm run check:fonts
 
       - name: Read manifest metadata
