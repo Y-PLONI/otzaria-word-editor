@@ -162,6 +162,32 @@ try {
     else report.fail('ההשלמה מרשימת המחברים', `הוצג ${JSON.stringify(ghost)} במקום „${AUTHOR_GHOST}”`);
   });
 
+  for (const scenario of [
+    { typed: 'אבן שאין', ghost: ' לה הופכין', expected: 'אבן שאין לה הופכין' },
+    { typed: 'אבן שאין:', ghost: ' לה הופכין', expected: 'אבן שאין: לה הופכין' },
+    { typed: 'אבן שאין: ', ghost: 'לה הופכין', expected: 'אבן שאין: לה הופכין' },
+  ]) {
+    await step(`רווחי השלמה: ${scenario.typed}`, async () => {
+      await clearDoc();
+      await app.caretPara(0);
+      await app.type(scenario.typed);
+      await app.sleep(1_200);
+      const shown = await ghostText();
+      if (shown === scenario.ghost) report.pass(`ghost אחרי ${scenario.typed}`);
+      else report.fail(`ghost אחרי ${scenario.typed}`, `הוצג ${JSON.stringify(shown)} במקום ${JSON.stringify(scenario.ghost)}`);
+
+      await app.press('Tab', 'Tab', 9, 0);
+      await app.sleep(900);
+      const accepted = (await docText()).replace(/\r?\n/g, '');
+      if (accepted === scenario.expected) report.pass(`מסמך אחרי ${scenario.typed}`);
+      else report.fail(`מסמך אחרי ${scenario.typed}`, `נכתב ${JSON.stringify(accepted)} במקום ${JSON.stringify(scenario.expected)}`);
+      await app.type('x');
+      const typedAfter = (await docText()).replace(/\r?\n/g, '');
+      if (typedAfter === `${scenario.expected}x`) report.pass(`סמן אחרי ${scenario.typed}`);
+      else report.fail(`סמן אחרי ${scenario.typed}`, `המסמך אחרי הקלדה: ${JSON.stringify(typedAfter)}`);
+    });
+  }
+
   await step('תגית ה-script אינה נשארת', async () => {
     const state = await assetState();
     if (state.tags === 0) report.pass('אין תגיות שנשארו ב-DOM');

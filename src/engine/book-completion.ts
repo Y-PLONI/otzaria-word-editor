@@ -492,7 +492,8 @@ export function matchBookTitle(
     // ה-conditional: כש-`rest` ריק (הכותרת כבר הוקלדה במלואה) הרווח שב-
     // `${rest} ${ref}` הוא בדיוק המפריד החסר בין הכותרת שכבר בדף לבין המיקום.
     let completionText = ref ? `${rest} ${ref}` : rest;
-    // בלי מילה חלקית הסמן כבר אחרי רווח; רווח מוביל היה מכפיל אותו.
+    // בלי מילה חלקית מחזירים את תוכן ההמשך; ה-overlay רואה אם הסמן אחרי
+    // רווח או פיסוק, ומוסיף את הרווח המפריד רק אם הוא עדיין חסר.
     if (partial === '') completionText = completionText.trimStart();
     if (completionText === '') return null;
     return { completionText };

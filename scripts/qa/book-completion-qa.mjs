@@ -388,6 +388,46 @@ try {
     else report.fail('Tab נוסף מקבל את הטקסט העדכני בלבד', `המסמך אינו שווה להצעה העדכנית: ${JSON.stringify(accepted)}`);
   });
 
+  // Exact document comparisons catch spaces moved to before a replaced word,
+  // and separators lost between punctuation and a book-title/location suffix.
+  for (const scenario of [
+    { name: 'מילה שלמה ללא רווח לפניה', book: 'שלום עולם גדול', title: 'Review source', ref: null,
+      typed: 'שלום', ghost: ' עולם גדול', expected: 'שלום עולם גדול' },
+    { name: 'מילה שלמה אחרי כתיב סלחני', book: 'יש מצוה גדולה לשמוע', title: 'Review source', ref: null,
+      typed: 'יש מצווה גדולה', ghost: ' לשמוע', expected: 'יש מצווה גדולה לשמוע' },
+    { name: 'המשך שם ספר אחרי פיסוק', book: '', title: 'משנה ברורה', ref: null,
+      typed: 'משנה:', ghost: ' ברורה', expected: 'משנה: ברורה' },
+    { name: 'מראה מקום אחרי פיסוק', book: '', title: 'משנה ברורה', ref: 'סימן א',
+      typed: 'משנה ברורה:', ghost: ' סימן א', expected: 'משנה ברורה: סימן א' },
+    { name: 'מראה מקום אחרי רווח קיים', book: '', title: 'משנה ברורה', ref: 'סימן א',
+      typed: 'משנה ברורה: ', ghost: 'סימן א', expected: 'משנה ברורה: סימן א' },
+  ]) {
+    await step(scenario.name, async () => {
+      const sourceId = `separator-source-${scenario.name}`;
+      await setReader({
+        currentBook: scenario.title, currentBookId: sourceId, bookUid: sourceId,
+        currentType: 'text', currentIndex: 0, currentRef: scenario.ref, openTabs: [],
+      }, { [sourceId]: scenario.book });
+      await clearDoc();
+      await refreshReader();
+      await app.type(scenario.typed);
+      await app.sleep(1_600);
+      const shown = await ghostText();
+      if (shown === scenario.ghost) report.pass(`${scenario.name}: ghost`);
+      else report.fail(`${scenario.name}: ghost`, `הוצג ${JSON.stringify(shown)} במקום ${JSON.stringify(scenario.ghost)}`);
+
+      await app.press('Tab', 'Tab', 9, 0);
+      await app.sleep(1_000);
+      const accepted = await docText();
+      if (accepted === scenario.expected) report.pass(`${scenario.name}: מסמך`);
+      else report.fail(`${scenario.name}: מסמך`, `נכתב ${JSON.stringify(accepted)} במקום ${JSON.stringify(scenario.expected)}`);
+      await app.type('x');
+      const typedAfter = await docText();
+      if (typedAfter === `${scenario.expected}x`) report.pass(`${scenario.name}: סמן`);
+      else report.fail(`${scenario.name}: סמן`, `המסמך אחרי הקלדה: ${JSON.stringify(typedAfter)}`);
+    });
+  }
+
   await step('כיבוי מסיר את ה-ghost', async () => {
     await app.click('השלמה מהספר', { after: 700 });
     const ghost = await ghostText();

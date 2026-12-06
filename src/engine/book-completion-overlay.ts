@@ -238,11 +238,18 @@ function centerWordOf(window: CompletionWindow): number | null {
 function ghostFor(text: string, partialWord: string, rawBeforeText: string): string | null {
   const rest = partialWord === '' ? text : remainderAfterTyped(text, partialWord);
   if (rest === null || !/[\p{L}\p{N}]/u.test(rest)) return null;
-  // אחרי פיסוק צמוד („אמר:”) ההמשך צריך רווח משלו.
-  if (partialWord === '' && rawBeforeText !== '' && !/\s$/.test(rawBeforeText) && !/^\s/.test(rest)) {
-    return ` ${rest}`;
-  }
-  return rest;
+  return separateAtWordBoundary(rest, partialWord, rawBeforeText);
+}
+
+/**
+ * רווח לפני השלמה נחוץ רק בהכנסה בגבול מילה אחרי פיסוק צמוד („אמר:”).
+ * כשמחליפים מילה חלקית, גם אם היא כבר שלמה, הרווח שבתחילת ה-ghost שייך
+ * דווקא למילה הבאה ואינו צריך לעבור אל לפני המילה שמחליפים.
+ */
+function separateAtWordBoundary(text: string, partialWord: string, rawBeforeText: string): string {
+  return partialWord === '' && rawBeforeText !== '' && !/\s$/.test(rawBeforeText) && !/^\s/.test(text)
+    ? ` ${text}`
+    : text;
 }
 
 /**
@@ -883,10 +890,11 @@ export function installBookCompletion(
       ? matchBookTitle(currentBook, currentRef, snapshot)
       : null;
     if (titleMatch) {
+      const titleText = separateAtWordBoundary(titleMatch.completionText, snapshot.partialWord, snapshot.rawBeforeText);
       suggestion = {
         kind: 'suggesting',
-        ghostText: titleMatch.completionText,
-        insertText: titleMatch.completionText,
+        ghostText: titleText,
+        insertText: titleText,
         replaceStart: snapshot.cursorOffset,
         cursorOffset: snapshot.cursorOffset,
         blockId: snapshot.blockId,
@@ -897,7 +905,7 @@ export function installBookCompletion(
         sourceTo: null,
         expectedBeforeText: snapshot.rawBeforeText,
       };
-      showGhost(titleMatch.completionText);
+      showGhost(titleText);
       return;
     }
 
@@ -922,10 +930,9 @@ export function installBookCompletion(
         const withContext =
           used > 0 ? sliceWords(cache, bookMatch.matchedWordIndex - used, used + shown) : null;
         const contextText = withContext ? normalizeSelectedText(withContext.text) : '';
-        // פיסוק צמוד לפני הסמן: הרווח שב-ghost נכנס גם למסמך.
         const insertText = contextText !== ''
           ? contextText
-          : ghostText.startsWith(' ') && !fullText.startsWith(' ') ? ` ${fullText}` : fullText;
+          : separateAtWordBoundary(fullText, snapshot.partialWord, snapshot.rawBeforeText);
         const replaceStart =
           contextText !== ''
             ? snapshot.precedingWordStarts[snapshot.precedingWordStarts.length - used]
@@ -985,7 +992,7 @@ export function installBookCompletion(
         suggestion = {
           kind: 'suggesting',
           ghostText,
-          insertText: ghostText.startsWith(' ') && !staticText.startsWith(' ') ? ` ${staticText}` : staticText,
+          insertText: separateAtWordBoundary(staticText, snapshot.partialWord, snapshot.rawBeforeText),
           replaceStart: snapshot.replaceStart,
           cursorOffset: snapshot.cursorOffset,
           blockId: snapshot.blockId,

@@ -428,6 +428,61 @@ describe('book completion continuation', () => {
   });
 });
 
+describe('completion word separators', () => {
+  it.each([
+    { source: 'שלום עולם גדול', typed: 'שלום', ghost: ' עולם גדול', result: 'שלום עולם גדול' },
+    { source: 'שָׁלוֹם עוֹלָם גָּדוֹל', typed: 'שלום', ghost: ' עוֹלָם גָּדוֹל', result: 'שָׁלוֹם עוֹלָם גָּדוֹל' },
+    { source: 'יש מצוה גדולה לשמוע', typed: 'יש מצווה גדולה', ghost: ' לשמוע', result: 'יש מצווה גדולה לשמוע' },
+    { source: 'יש מצוה גדולה לשמוע', typed: 'יש מצווה גד', ghost: 'ולה לשמוע', result: 'יש מצווה גדולה לשמוע' },
+    { source: 'אמר משה אל העם', typed: 'אמר משה:', ghost: ' אל העם', result: 'אמר משה: אל העם' },
+    { source: 'אמר משה אל העם', typed: 'אמר משה: ', ghost: 'אל העם', result: 'אמר משה: אל העם' },
+  ])('book: $typed → $result', async ({ source, typed, ghost: suffix, result }) => {
+    reader.text = { primary: source, background: '' };
+    const { state } = await start(typed);
+    expect(ghost()).toBe(suffix);
+    await tab();
+    expect(state.text).toBe(result);
+    expect(state.caret).toBe(result.length);
+  });
+
+  it.each([
+    { typed: 'שלום', completion: 'שלום עולם', ghost: ' עולם', result: 'שלום עולם' },
+    { typed: 'אבן שאין', completion: 'שאין לה הופכין', ghost: ' לה הופכין', result: 'אבן שאין לה הופכין' },
+    { typed: 'אבן שא', completion: 'שאין לה הופכין', ghost: 'ין לה הופכין', result: 'אבן שאין לה הופכין' },
+    { typed: 'אבן שאין:', completion: 'לה הופכין', ghost: ' לה הופכין', result: 'אבן שאין: לה הופכין' },
+    { typed: 'אבן שאין: ', completion: 'לה הופכין', ghost: 'לה הופכין', result: 'אבן שאין: לה הופכין' },
+  ])('static: $typed → $result', async ({ typed, completion, ghost: suffix, result }) => {
+    reader.text = { primary: '', background: '' };
+    reader.staticMatch.mockReturnValue({ text: completion });
+    const { state } = await start(typed);
+    expect(ghost()).toBe(suffix);
+    await tab();
+    expect(state.text).toBe(result);
+    expect(state.caret).toBe(result.length);
+  });
+
+  it.each([
+    { typed: 'משנ', ref: null, ghost: 'ה ברורה', result: 'משנה ברורה' },
+    { typed: 'משנה ', ref: null, ghost: 'ברורה', result: 'משנה ברורה' },
+    { typed: 'משנה:', ref: null, ghost: ' ברורה', result: 'משנה: ברורה' },
+    { typed: 'משנה: ', ref: null, ghost: 'ברורה', result: 'משנה: ברורה' },
+    { typed: 'משנה ברורה', ref: 'סימן א', ghost: ' סימן א', result: 'משנה ברורה סימן א' },
+    { typed: 'משנה ברורה ', ref: 'סימן א', ghost: 'סימן א', result: 'משנה ברורה סימן א' },
+    { typed: 'משנה ברורה:', ref: 'סימן א', ghost: ' סימן א', result: 'משנה ברורה: סימן א' },
+    { typed: 'משנה ברורה: ', ref: 'סימן א', ghost: 'סימן א', result: 'משנה ברורה: סימן א' },
+  ])('title: $typed → $result', async ({ typed, ref, ghost: suffix, result }) => {
+    reader.text = { primary: '', background: '' };
+    reader.state.currentBook = 'משנה ברורה';
+    reader.state.currentRef = ref;
+    const { state } = await start(typed);
+    expect(ghost()).toBe(suffix);
+    await tab();
+    expect(state.text).toBe(result);
+    expect(state.caret).toBe(result.length);
+    expect(ghost()).toBe('');
+  });
+});
+
 describe('completion caret placement', () => {
   it('places the caret after a static completion even when insertion preserves it', async () => {
     reader.staticMatch.mockReturnValue({ text: 'phrase' });
