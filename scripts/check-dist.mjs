@@ -64,6 +64,32 @@ for (const [file, chunk] of Object.entries(chunks)) {
   }
 }
 
+// מגבלות החנות (Otzaria_Website/src/lib/pluginLimits.js): ה-ZIP נדחה בפרסום, לא בבנייה.
+// קובץ קוד בודד עד 16MiB, 50MB לכל קובץ אחר, 1024 רשומות, ו-150MB פרוסים בסך הכול.
+const STORE_CODE_LIMIT = 16 * 1024 * 1024;
+const STORE_ENTRY_LIMIT = 50 * 1024 * 1024;
+const STORE_EXPANDED_LIMIT = 150 * 1024 * 1024;
+const STORE_MAX_ENTRIES = 1024;
+{
+  let total = 0, count = 0;
+  const walkDist = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) { walkDist(full); continue; }
+      const size = statSync(full).size;
+      const rel = full.slice(DIST.length + 1);
+      total += size; count += 1;
+      const code = /\.(?:js|mjs|cjs|html?|vue|svelte|css)$/i.test(entry.name);
+      if (size > (code ? STORE_CODE_LIMIT : STORE_ENTRY_LIMIT)) {
+        errors.push(`${rel} (${(size / 1048576).toFixed(1)}MiB) חורג ממגבלת החנות לקובץ ${code ? 'קוד (16MiB)' : '(50MiB)'} — פרסום ל-otzaria.org ייכשל`);
+      }
+    }
+  };
+  walkDist(DIST);
+  if (total > STORE_EXPANDED_LIMIT) errors.push(`dist פרוס ${(total / 1048576).toFixed(1)}MiB — מעל מגבלת החנות (150MiB)`);
+  if (count > STORE_MAX_ENTRIES) errors.push(`dist מכיל ${count} קבצים — מעל מגבלת החנות (${STORE_MAX_ENTRIES})`);
+}
+
 // These public engine modules must still be packaged, but outside the startup
 // closure. Disabling the PDF build path would pass a size-only assertion while
 // silently removing the EMF/PDF fallback.

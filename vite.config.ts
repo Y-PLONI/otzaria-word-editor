@@ -13,6 +13,7 @@ import { classicChunks, classicChunkFiles, classicStartupPlan } from './scripts/
 import { installClassicModules } from './scripts/classic-modules';
 import { superdocJustifyFit } from './scripts/superdoc-justify-fit';
 import { superdocMergedLinks } from './scripts/superdoc-merged-links';
+import { ENGINE_FONTS_CHUNK, ENGINE_FONTS_MODULE, superdocEngineFonts } from './scripts/superdoc-engine-fonts';
 
 /**
  * ל-WebView2 של Windows אין תמיכה ב-<script type="module"> מ-file:// ,
@@ -410,6 +411,7 @@ function hebrewBlankDocx(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [
+    superdocEngineFonts(),
     superdocJustifyFit(),
     superdocMergedLinks(),
     vue(),
@@ -454,7 +456,8 @@ export default defineConfig({
     // CSS inside its factory, so lazy panel styles need no CORS/fetch/preloads.
     modulePreload: false,
     cssCodeSplit: true,
-    chunkSizeWarningLimit: 12_000,
+    // התקרה הקשיחה היא 16MiB לקובץ קוד בחנות (check-dist.mjs); האזהרה מקדימה אותה.
+    chunkSizeWarningLimit: 15_000,
     rollupOptions: {
       output: {
         format: 'amd',
@@ -462,6 +465,7 @@ export default defineConfig({
         exports: 'named',
         entryFileNames: 'assets/app.js',
         chunkFileNames: 'assets/[name]-[hash].js',
+        manualChunks: (id) => (id.includes(ENGINE_FONTS_MODULE) ? ENGINE_FONTS_CHUNK : undefined),
         assetFileNames: 'assets/[name][extname]',
       },
     },
