@@ -28,7 +28,22 @@ const TYPED = 'בראשית ב';
 const FIRST_GHOST = 'רא אלהים את השמים ואת';
 
 const report = createReport('שער השלמה מהספר', { strict: true });
-const app = await openApp({ name: 'book-completion', port: PORT });
+// This gate outlives the periodic draft timer. The shared QA host implements
+// storage.* but no private files, so provide an actual in-memory file roundtrip
+// before startup instead of suppressing the resulting autosave warning.
+const app = await openApp({ name: 'book-completion', port: PORT, extra: `<script>
+  (function () {
+    var files = Object.create(null);
+    var host = window.__qaHost;
+    var ok = function (data) { return Promise.resolve({ success: true, data: data, error: null }); };
+    host.replies['fs.writeFile'] = function (p) {
+      files[p.path] = p.content;
+      return ok({ path: p.path });
+    };
+    host.replies['fs.readFile'] = function (p) { return ok({ content: files[p.path] ?? null }); };
+    host.replies['fs.deleteEntry'] = function (p) { delete files[p.path]; return ok({}); };
+  })();
+</script>` });
 
 const log = (...a) => console.log(...a);
 
@@ -63,6 +78,20 @@ async function step(name, fn) {
 }
 
 try {
+  await step('מרחב טיוטות בדמת המאחז', async () => {
+    const result = await app.js(`(async function () {
+      var path = 'qa-workspace-probe';
+      var content = btoa('private draft bytes');
+      var written = await window.Otzaria.call('fs.writeFile', { path: path, content: content, encoding: 'base64' });
+      var read = await window.Otzaria.call('fs.readFile', { path: path, encoding: 'base64' });
+      await window.Otzaria.call('fs.deleteEntry', { path: path });
+      var removed = await window.Otzaria.call('fs.readFile', { path: path, encoding: 'base64' });
+      return written.success && read.data.content === content && removed.data.content === null;
+    })()`);
+    if (result === true) report.pass('כתיבה, קריאה ומחיקת טיוטה בדמה');
+    else report.fail('כתיבה, קריאה ומחיקת טיוטה בדמה', 'המרחב הפרטי בדמה אינו שומר את הבייטים');
+  });
+
   await step('הקמת הקורא המדומה והדלקת ההשלמה', async () => {
     await app.js(`
       window.__qaHost.replies['reader.getCurrentState'] = function () {
