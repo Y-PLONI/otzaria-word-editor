@@ -4,6 +4,7 @@ const pasteFromClipboard = vi.fn(async () => ({ ok: true }) as const);
 vi.mock('../../src/engine/clipboard', () => ({ pasteFromClipboard }));
 
 const { installPasteIntercept, payloadFromEvent } = await import('../../src/engine/paste-intercept');
+const { WORD_ENGLISH_HTML, WORD_LTR_NORMAL_HTML, WORD_RTL_NORMAL_HTML } = await import('../fixtures/paste/word-html');
 
 /** `DataTransfer` אינו קיים ב-jsdom; זה מה שהאירוע נושא בדפדפן. */
 function transfer(parts: Record<string, string>): DataTransfer {
@@ -153,6 +154,70 @@ describe('installPasteIntercept — ה-keydown של Ctrl+V', () => {
     expect(keydown(merge.editor, { code: 'KeyV', ctrlKey: true, shiftKey: true }).engine).toHaveBeenCalled();
     expect(keydown(merge.editor, { code: 'KeyC', ctrlKey: true }).engine).toHaveBeenCalled();
     expect(keydown(merge.editor, { code: 'KeyV' }).engine).toHaveBeenCalled();
+  });
+});
+
+/**
+ * issue #170: ב-superdoc 2.37 Ctrl+V מגיע לדף כאירוע `paste` רגיל, והמנוע
+ * מדביק ממנו את התכנית של ה-`parse` כמו שהיא — בלי הכיוון של פסקאות RTL.
+ * HTML שנושא פסקאות RTL עובר לכן במסלול התוסף (parse → כיוון → insert), כמו
+ * כפתור „הדבק”. כל השאר נשאר של המנוע, כולל RTF, קבצים ותמונות.
+ */
+describe('installPasteIntercept — שמירה על עיצוב המקור, HTML עם פסקאות RTL (#170)', () => {
+  it('HTML של Word עם פסקאות RTL עובר במסלול התוסף, עם התוכן של האירוע', () => {
+    const { editor } = setup('keep-source');
+    const { event, engine } = paste(editor, transfer({ 'text/html': WORD_RTL_NORMAL_HTML, 'text/plain': 'x', 'text/rtf': '{\\rtf1}' }));
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(engine).not.toHaveBeenCalled();
+    expect(pasteFromClipboard).toHaveBeenCalledWith(null, {
+      mode: 'keep-source',
+      payload: {
+        source: 'browser',
+        items: [
+          { type: 'text/html', kind: 'string', data: WORD_RTL_NORMAL_HTML },
+          { type: 'text/plain', kind: 'string', data: 'x' },
+        ],
+      },
+    });
+  });
+
+  it('גם כשהכיוון רק ב-`style` של הפסקה (Normal של Word ב-LTR)', () => {
+    const { editor } = setup('keep-source');
+    const { event } = paste(editor, transfer({ 'text/html': WORD_LTR_NORMAL_HTML, 'text/plain': 'x' }));
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(pasteFromClipboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('HTML בלי פסקאות RTL — של המנוע, כמו שהיה', () => {
+    const { editor } = setup('keep-source');
+    const { event, engine } = paste(editor, transfer({ 'text/html': WORD_ENGLISH_HTML, 'text/plain': 'x' }));
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(engine).toHaveBeenCalledTimes(1);
+    expect(pasteFromClipboard).not.toHaveBeenCalled();
+  });
+
+  it('תמונה בתוך ה-HTML — של המנוע: מסלול ה-parse אינו מקבל את הקבצים של האירוע', () => {
+    const { editor } = setup('keep-source');
+    const html = WORD_RTL_NORMAL_HTML.replace('<!--EndFragment-->', '<p class=MsoNormal dir=RTL><img width=20 height=20 src="file:///C:/x/clip_image001.png"></p><!--EndFragment-->');
+    const { event, engine } = paste(editor, transfer({ 'text/html': html, 'text/plain': 'x', Files: '' }));
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(engine).toHaveBeenCalledTimes(1);
+    expect(pasteFromClipboard).not.toHaveBeenCalled();
+  });
+
+  it('העתקה מתוך התוסף (fragment פרטי) — של המנוע: ה-fragment כבר נושא את הכיוון', () => {
+    const { editor } = setup('keep-source');
+    const { event, engine } = paste(
+      editor,
+      transfer({ 'application/x-superdoc-v2-fragment': '{}', 'text/html': WORD_RTL_NORMAL_HTML, 'text/plain': 'x' }),
+    );
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(engine).toHaveBeenCalledTimes(1);
   });
 });
 
