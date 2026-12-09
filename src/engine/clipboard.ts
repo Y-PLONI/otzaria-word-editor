@@ -57,6 +57,7 @@ import type { SelectionTarget } from 'superdoc/ui';
 import { reasonText, type CommandOutcome } from './command-adapter';
 import { clipboardChangeMode, receiptFailureText, thrownText, type DocReceipt, type MaybePromise } from './document-api';
 import { destinationSample, marksFromDestinationCapture, marksFromEmptyDocument, type DestinationCapture } from './paste-destination';
+import { withSourceDirection } from './paste-direction';
 import { PASTE_STARTED, PASTE_FINISHED } from './paste-events';
 import { readFormat, type FormatReadingSource } from './format-reading';
 import {
@@ -1030,7 +1031,12 @@ async function performPaste(
       const failure = parsed?.success === false ? parsed.failure : undefined;
       return { ok: false, message: pasteFailureText(failure), reason: failure?.code ?? 'parse-failed' };
     }
-    const plan = destination?.ok ? reformatPlan(parsed.plan, mode, destination.marks) : parsed.plan;
+    const plan =
+      mode === 'keep-source'
+        ? keepSourcePlan(parsed.plan, payload)
+        : destination?.ok
+          ? reformatPlan(parsed.plan, mode, destination.marks)
+          : parsed.plan;
     // מ-superdoc 2.23, `insert` של תכנית `plain-text` מתעלם מה-marks שבריצות
     // ומעתיק את עיצוב הריצה שבסמן. בסמן בלי ריצה (מסמך ריק, גופן שנבחר ועוד
     // לא הוקלד) הטקסט נוחת בלי עיצוב בכלל. נמדד: אותו fragment עם David 18
@@ -1201,6 +1207,19 @@ async function readDestination(
     console.error(`[otzaria-word] מיזוג עיצוב נדחה: ${error instanceof Error ? error.message : String(error)}`);
     return { ok: false, outcome: { ok: false, reason: 'paste-destination-unsupported', message: 'ההדבקה לא בוצעה: אי אפשר לשמר בבטחה את עיצוב התווים בנקודה זו. אפשר להשתמש בשמירה על עיצוב המקור.' } };
   }
+}
+
+/**
+ * „שמירה על עיצוב המקור”: התכנית של ה-`parse`, ובפסקאות RTL של ה-HTML — הכיוון
+ * שה-`parse` איבד והיישור כפי שהוא נקרא בפסקה כזאת (issue #170; ההנמקה
+ * ב-engine/paste-direction.ts). רק לתכנית שנבנתה מה-HTML: ה-fragment הפרטי של
+ * המנוע כבר נושא את ה-`w:bidi` של המקור.
+ */
+function keepSourcePlan(plan: ClipboardPlan, payload: ClipboardPayload): ClipboardPlan {
+  const html = textItem(payload, 'text/html');
+  if (plan.summary?.sourceKind !== 'html' || !html) return plan;
+  const fragment = withSourceDirection(plan.fragment as unknown as PasteFragment, html);
+  return fragment === (plan.fragment as unknown) ? plan : { ...plan, fragment: fragment as unknown as ClipboardPlan['fragment'] };
 }
 
 /** Rewriting is pure: no additional history/format mutations after insertion. */
