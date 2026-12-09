@@ -16,6 +16,14 @@
  * במלואה — כולל RTF וקבצים, שמסלול ה-`parse` אינו מקבל. כך ברירת המחדל של
  * התוכנה אינה משנה דבר למי שלא בחר אחרת.
  *
+ * חוץ ממקרה אחד (issue #170): HTML שיש בו פסקאות RTL, בלי תמונות ובלי ה-fragment
+ * הפרטי של המנוע. נמדד (Chrome על ה-dist הארוז, superdoc 2.37): Ctrl+V מגיע
+ * לדף כאירוע `paste` trusted, והמנוע מדביק ממנו את התכנית של ה-`parse` כמו
+ * שהיא — וה-`parse` מאבד את הכיוון של הפסקאות (engine/paste-direction.ts).
+ * אירוע כזה עובר לכן ב-`pasteFromClipboard`, כמו כפתור „הדבק” באותו מצב, עם
+ * התוכן של האירוע עצמו — ושם מוחזר הכיוון. RTF וקבצים שלצידו אינם סיבה לוותר:
+ * Word שם אותם בכל העתקה, וה-HTML הוא מה שהמנוע היה מדביק ממנה ממילא.
+ *
  * ## למה גם `keydown`
  *
  * נמדד (Chrome על ה-dist הארוז, superdoc 2.20): Ctrl+V אינו מגיע לדף
@@ -43,6 +51,7 @@ import {
   type ClipboardPayload,
   type ClipboardPayloadItem,
 } from './clipboard';
+import { carriesRtlParagraphs } from './paste-direction';
 import type { PasteMode } from './paste-formatting';
 
 /**
@@ -63,7 +72,8 @@ const EVENT_TEXT_TYPES = [
  * טקסט בלבד, בכוונה: `getData` סינכרוני ותקף רק בתוך האירוע, ותמונה דורשת
  * `arrayBuffer()` — קריאה א-סינכרונית. „שמירת טקסט בלבד” ממילא זורקת אותה,
  * `null` מציין שאין ייצוג טקסט. המצבים החדשים מסרבים לזה בהודעה לפני כתיבה;
- * „שמירה על עיצוב המקור” אינה נכנסת למיירט ונשארת במסלול המנוע.
+ * „שמירה על עיצוב המקור” נכנסת למיירט רק עם HTML בלי תמונות (`rtlHtmlPayload`),
+ * וכל השאר נשאר במסלול המנוע.
  */
 export function payloadFromEvent(data: DataTransfer | null): ClipboardPayload | null {
   if (!data) return null;
@@ -85,6 +95,19 @@ function isPasteChord(event: KeyboardEvent): boolean {
   return (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.code === 'KeyV';
 }
 
+/**
+ * „שמירה על עיצוב המקור”: התוכן של האירוע, רק כשהוא HTML עם פסקאות RTL שמסלול
+ * ה-`parse` מקבל במלואו (ראו „מתי לא” למעלה). אחרת `null`, והאירוע נשאר של המנוע.
+ */
+function rtlHtmlPayload(data: DataTransfer | null): ClipboardPayload | null {
+  const types = Array.from(data?.types ?? []);
+  if (!types.includes('text/html') || types.some((type) => type.startsWith('application/x-superdoc-v2-fragment'))) return null;
+  const payload = payloadFromEvent(data);
+  const html = payload?.items.find((item) => item.type === 'text/html')?.data;
+  if (typeof html !== 'string' || /<(?:img|v:imagedata)\b/i.test(html) || !carriesRtlParagraphs(html)) return null;
+  return payload;
+}
+
 export interface PasteInterceptOptions {
   container: HTMLElement;
   host: ClipboardHostTarget;
@@ -96,9 +119,17 @@ export interface PasteInterceptOptions {
 export function installPasteIntercept({ container, host, mode, report }: PasteInterceptOptions): { dispose(): void } {
   const onPaste = (event: ClipboardEvent): void => {
     const current = mode();
-    if (current === 'keep-source' || event.defaultPrevented) return;
+    if (event.defaultPrevented) return;
     // שדה קלט אמיתי בתוך ה-container (שדה חיפוש של שכבה, למשל) מדביק לעצמו.
     if (event.target instanceof HTMLInputElement) return;
+    if (current === 'keep-source') {
+      const rtl = rtlHtmlPayload(event.clipboardData);
+      if (!rtl) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void pasteFromClipboard(host, { mode: current, payload: rtl }).then(report);
+      return;
+    }
 
     const payload = payloadFromEvent(event.clipboardData);
     const types = Array.from(event.clipboardData?.types ?? []);
