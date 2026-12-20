@@ -32,6 +32,20 @@ import {
   type ClipboardPlan,
   type SelectionSnapshot,
 } from '../../src/engine/clipboard';
+import {
+  BARE_DIR_RTL_HTML,
+  WORD_CLASS_ONLY_HTML,
+  WORD_ENGLISH_HTML,
+  WORD_LTR_NORMAL_HTML,
+  WORD_MIXED_HTML,
+  WORD_RTL_NORMAL_HTML,
+  bareDirRtlPlan,
+  wordClassOnlyPlan,
+  wordEnglishPlan,
+  wordHebrewPlan,
+  wordLtrNormalPlan,
+  wordMixedPlan,
+} from '../fixtures/paste/word-html';
 
 /* ------------------------------------------------------------------ */
 /* כפיל הבחירה                                                        */
@@ -1228,12 +1242,12 @@ describe('pasteFromClipboard — אפשרויות ההדבקה', () => {
   }
 
   /** הכפיל, עם `parse` שמחזיר תכנית עשירה, פקודות שמדווחות David 18, ו-`docDefaults` של Arial 12. */
-  function richDoc(caret: Record<string, { value?: unknown; active?: boolean }> = {}) {
+  function richDoc(caret: Record<string, { value?: unknown; active?: boolean }> = {}, parsedPlan: () => ClipboardPlan = richPlan) {
     const fake = fakeDoc();
     fake.doc.clipboard!.parse = (payload) => {
       assertPayload(payload, 'clipboard.parse');
       fake.calls.push({ op: 'clipboard.parse', input: payload });
-      return { success: true, plan: richPlan() };
+      return { success: true, plan: parsedPlan() };
     };
     const states: Record<string, { value?: unknown; active?: boolean }> = {
       'font-family': { value: 'David' },
@@ -1361,6 +1375,142 @@ describe('pasteFromClipboard — אפשרויות ההדבקה', () => {
     expect((await pasteFromClipboard(host, { mode: 'merge', payload })).ok).toBe(true);
     expect(clipboard.read).not.toHaveBeenCalled();
     expect(calls[0]!.input).toEqual(payload);
+  });
+
+  /**
+   * issue #170 (Otzaria/otzaria#6551): פסקה עברית מ-Word, בשמירה על עיצוב המקור,
+   * יוצאת מיושרת לשמאל במסמך חדש ו-LTR במסמך Word שה-Normal שלו LTR.
+   *
+   * ה-`parse` של המנוע מחזיר מה-HTML רק `alignment: 'right'` — ה-`text-align`
+   * הפיזי — ולא את הכיוון. בפסקת `w:bidi`, `w:jc="right"` הוא **סוף** השורה
+   * (`JC_FOR_ALIGNMENT` ב-docx-style-edit.ts), ובלי `w:bidi` הפסקה יורשת את
+   * הכיוון של היעד. מה שנמדד על המנוע שמגיע ל-`insert` כמו שצריך:
+   *
+   * - `pPrXml` עם `<w:bidi/>` — והמנוע מחיל אותו רק על בלוק `complete: true`;
+   * - `alignment` לוגי: `right` של פסקת RTL הוא `left` (תחילת השורה), ולהפך.
+   */
+  describe('פסקאות RTL מ-Word בשמירה על עיצוב המקור (#170)', () => {
+    const BIDI = '<w:pPr><w:bidi/></w:pPr>';
+    type Block = { paragraphProps?: Record<string, unknown> } & Record<string, unknown>;
+
+    /** הבלוק כפי שצריך להגיע ל-`insert`: אותו בלוק, עם כיוון RTL ויישור לוגי. */
+    function rtl(block: unknown, alignment?: string): Block {
+      const source = block as Block;
+      return {
+        ...source,
+        ...(source.paragraphProps ? { paragraphProps: { ...source.paragraphProps, ...(alignment ? { alignment } : {}) } } : {}),
+        pPrXml: BIDI,
+        complete: true,
+      };
+    }
+
+    async function pasteWord(html: string, parsed: () => ClipboardPlan, mode: 'keep-source' | 'merge' = 'keep-source') {
+      const fake = richDoc({}, parsed);
+      setSystemClipboard(readableClipboard({ 'text/html': html, 'text/plain': 'x' }));
+      expect((await pasteFromClipboard(fake.host, { mode })).ok).toBe(true);
+      return insertedPlan(fake.calls).fragment.blocks as Block[];
+    }
+
+    it('Word עברי (Normal = RTL): כל פסקה RTL, ו-right נכתב כתחילת השורה ולא כסופה', async () => {
+      const parsed = wordHebrewPlan().fragment.blocks;
+      const blocks = await pasteWord(WORD_RTL_NORMAL_HTML, wordHebrewPlan);
+
+      // הבלוק הריק בסוף הוא סימן הפסקה האחרונה שהועתקה — אין לו מקור ואין בו טקסט.
+      expect(blocks).toEqual([rtl(parsed[0], 'left'), rtl(parsed[1], 'left'), parsed[2]]);
+    });
+
+    it('Word שה-Normal שלו LTR: הכיוון נקרא מה-`style` של הפסקה', async () => {
+      const parsed = wordLtrNormalPlan().fragment.blocks;
+      const blocks = await pasteWord(WORD_LTR_NORMAL_HTML, wordLtrNormalPlan);
+
+      expect(blocks).toEqual([rtl(parsed[0], 'left'), rtl(parsed[1], 'left'), parsed[2]]);
+    });
+
+    it('פסקה בלי `dir`: הכיוון נקרא מכלל ה-MsoNormal שב-`<style>`', async () => {
+      const parsed = wordClassOnlyPlan().fragment.blocks;
+      const blocks = await pasteWord(WORD_CLASS_ONLY_HTML, wordClassOnlyPlan);
+
+      expect(blocks).toEqual([rtl(parsed[0], 'left'), rtl(parsed[1], 'left'), parsed[2]]);
+    });
+
+    it('ארבעת היישורים בפסקת RTL, ופסקאות אנגליות LTR נשארות כמו שהן', async () => {
+      const parsed = wordMixedPlan().fragment.blocks;
+      const blocks = await pasteWord(WORD_MIXED_HTML, wordMixedPlan);
+
+      expect(blocks).toEqual([
+        rtl(parsed[0], 'left'), // לימין = תחילת השורה
+        rtl(parsed[1], 'center'),
+        rtl(parsed[2], 'justify'),
+        rtl(parsed[3], 'right'), // לשמאל = סוף השורה
+        parsed[4], // English, LTR, לימין — w:jc="right" נכון ל-LTR
+        parsed[5], // English, LTR, לשמאל
+        parsed[6],
+      ]);
+    });
+
+    it('Word אנגלי: התכנית מגיעה ל-`insert` כמו שה-`parse` בנה אותה', async () => {
+      const fake = richDoc({}, wordEnglishPlan);
+      setSystemClipboard(readableClipboard({ 'text/html': WORD_ENGLISH_HTML, 'text/plain': 'x' }));
+
+      expect((await pasteFromClipboard(fake.host, { mode: 'keep-source' })).ok).toBe(true);
+      expect(insertedPlan(fake.calls)).toEqual(wordEnglishPlan());
+    });
+
+    it('Ctrl+V: הכיוון נקרא מה-HTML של האירוע, בלי לקרוא את לוח המערכת', async () => {
+      const fake = richDoc({}, wordHebrewPlan);
+      const clipboard = readableClipboard({ 'text/plain': 'אחר' });
+      setSystemClipboard(clipboard);
+      const payload: ClipboardPayload = {
+        source: 'browser',
+        items: [
+          { type: 'text/html', kind: 'string', data: WORD_RTL_NORMAL_HTML },
+          { type: 'text/plain', kind: 'string', data: 'x' },
+        ],
+      };
+
+      expect((await pasteFromClipboard(fake.host, { mode: 'keep-source', payload })).ok).toBe(true);
+      expect(clipboard.read).not.toHaveBeenCalled();
+      const parsed = wordHebrewPlan().fragment.blocks;
+      expect(insertedPlan(fake.calls).fragment.blocks).toEqual([rtl(parsed[0], 'left'), rtl(parsed[1], 'left'), parsed[2]]);
+    });
+
+    it('בלוק ראשון בלי עיצוב פסקה נשאר: המנוע ממזג אותו לפסקה שבסמן', async () => {
+      // נמדד: בלוק ראשון בלי `paragraphProps` מצטרף לפסקה שבסמן, ו-`complete`
+      // היה הופך אותו לפסקה נפרדת — שינוי מבנה, לא תיקון כיוון.
+      const parsed = bareDirRtlPlan().fragment.blocks;
+      const blocks = await pasteWord(BARE_DIR_RTL_HTML, bareDirRtlPlan);
+
+      expect(blocks).toEqual([parsed[0], rtl(parsed[1]), parsed[2]]);
+    });
+
+    it('טקסט שאינו תואם לפסקאות ה-HTML — אין שינוי', async () => {
+      // הכיוון נלקח רק מפסקה שהטקסט שלה זהה לבלוק; ניחוש היה מסובב פסקה זרה.
+      const fake = richDoc({}, wordMixedPlan);
+      setSystemClipboard(readableClipboard({ 'text/html': WORD_RTL_NORMAL_HTML, 'text/plain': 'x' }));
+
+      expect((await pasteFromClipboard(fake.host, { mode: 'keep-source' })).ok).toBe(true);
+      expect(insertedPlan(fake.calls)).toEqual(wordMixedPlan());
+    });
+
+    it('תכנית שלא נבנתה מה-HTML (העתקה מתוך התוסף) — אין שינוי', async () => {
+      // ה-fragment הפרטי כבר נושא את ה-pPr של המקור, כולל `w:bidi`.
+      const internal = () => ({ ...wordHebrewPlan(), summary: { sourceKind: 'superdoc-v2-fragment', plainFallback: false } });
+      const fake = richDoc({}, internal);
+      setSystemClipboard(readableClipboard({ 'text/html': WORD_RTL_NORMAL_HTML, 'text/plain': 'x' }));
+
+      expect((await pasteFromClipboard(fake.host, { mode: 'keep-source' })).ok).toBe(true);
+      expect(insertedPlan(fake.calls)).toEqual(internal());
+    });
+
+    it('„מזג עיצוב” אינו משתנה: עיצוב הפסקה של המקור נזרק, ואין `pPrXml`', async () => {
+      const blocks = await pasteWord(WORD_RTL_NORMAL_HTML, wordHebrewPlan, 'merge');
+
+      for (const block of blocks) {
+        expect(block).not.toHaveProperty('paragraphProps');
+        expect(block).not.toHaveProperty('pPrXml');
+        expect(block).not.toHaveProperty('complete');
+      }
+    });
   });
 });
 
