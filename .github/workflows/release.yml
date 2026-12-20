@@ -50,7 +50,10 @@ jobs:
       - name: Test
         run: npm test
 
+      # Vite exceeds the ~2GB default heap on the hosted runner.
       - name: Build (Vite -> dist)
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
 
       - name: Check dist

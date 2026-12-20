@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const pasteFromClipboard = vi.fn(async () => ({ ok: true }) as const);
 vi.mock('../../src/engine/clipboard', () => ({ pasteFromClipboard }));
 
+const { sourceParagraphs } = await import('../../src/engine/paste-direction');
 const { installPasteIntercept, payloadFromEvent } = await import('../../src/engine/paste-intercept');
 const { WORD_ENGLISH_HTML, WORD_LTR_NORMAL_HTML, WORD_RTL_NORMAL_HTML } = await import('../fixtures/paste/word-html');
 
@@ -172,6 +173,7 @@ describe('installPasteIntercept — שמירה על עיצוב המקור, HTML 
     expect(engine).not.toHaveBeenCalled();
     expect(pasteFromClipboard).toHaveBeenCalledWith(null, {
       mode: 'keep-source',
+      sourceParagraphs: sourceParagraphs(WORD_RTL_NORMAL_HTML),
       payload: {
         source: 'browser',
         items: [

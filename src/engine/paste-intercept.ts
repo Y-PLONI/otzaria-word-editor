@@ -51,7 +51,7 @@ import {
   type ClipboardPayload,
   type ClipboardPayloadItem,
 } from './clipboard';
-import { carriesRtlParagraphs } from './paste-direction';
+import { sourceParagraphs, type SourceParagraph } from './paste-direction';
 import type { PasteMode } from './paste-formatting';
 
 /**
@@ -99,13 +99,14 @@ function isPasteChord(event: KeyboardEvent): boolean {
  * „שמירה על עיצוב המקור”: התוכן של האירוע, רק כשהוא HTML עם פסקאות RTL שמסלול
  * ה-`parse` מקבל במלואו (ראו „מתי לא” למעלה). אחרת `null`, והאירוע נשאר של המנוע.
  */
-function rtlHtmlPayload(data: DataTransfer | null): ClipboardPayload | null {
+function rtlHtmlPayload(data: DataTransfer | null): { payload: ClipboardPayload; sourceParagraphs: readonly SourceParagraph[] } | null {
   const types = Array.from(data?.types ?? []);
   if (!types.includes('text/html') || types.some((type) => type.startsWith('application/x-superdoc-v2-fragment'))) return null;
   const payload = payloadFromEvent(data);
   const html = payload?.items.find((item) => item.type === 'text/html')?.data;
-  if (typeof html !== 'string' || /<(?:img|v:imagedata)\b/i.test(html) || !carriesRtlParagraphs(html)) return null;
-  return payload;
+  if (!payload || typeof html !== 'string' || /<(?:img|v:imagedata)\b/i.test(html)) return null;
+  const sources = sourceParagraphs(html);
+  return sources.some((paragraph) => paragraph.direction === 'rtl') ? { payload, sourceParagraphs: sources } : null;
 }
 
 export interface PasteInterceptOptions {
@@ -127,7 +128,7 @@ export function installPasteIntercept({ container, host, mode, report }: PasteIn
       if (!rtl) return;
       event.preventDefault();
       event.stopPropagation();
-      void pasteFromClipboard(host, { mode: current, payload: rtl }).then(report);
+      void pasteFromClipboard(host, { mode: current, ...rtl }).then(report);
       return;
     }
 

@@ -54,7 +54,10 @@ jobs:
 
       # הוולידטור בודק את מה שנארז בפועל, ולכן הוא דורש בנייה: מניפסט
       # תקין ב-public לא מוכיח שהנכסים שה-HTML מפנה אליהם נמצאים בארכיון.
+      # Vite exceeds the ~2GB default heap on the hosted runner.
       - name: Build (Vite -> dist)
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
 
       - name: Check dist
@@ -83,6 +86,13 @@ jobs:
           CHROME: /usr/bin/google-chrome
           NODE_OPTIONS: --experimental-websocket
         run: node scripts/qa/run-all.mjs scripts/qa/rtl-vertical-caret-qa.mjs
+
+      - name: Browser Word paste direction regressions
+        timeout-minutes: 5
+        env:
+          CHROME: /usr/bin/google-chrome
+          NODE_OPTIONS: --experimental-websocket
+        run: node scripts/qa/run-all.mjs scripts/qa/word-paste-direction-qa.mjs
 
       # Rich clipboard insertion could report success while silently omitting a
       # link in cut/merged paragraphs. Check the actual DOCX, clicks and history.

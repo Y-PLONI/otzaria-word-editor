@@ -1,158 +1,164 @@
-/**
- * „שמירה על עיצוב המקור” מ-Word: הכיוון של כל פסקה RTL, והיישור שלה כפי שהוא
- * נקרא בפסקה כזאת.
- *
- * ## מה נשבר (issue #170, Otzaria/otzaria#6551)
- *
- * ה-`parse` של המנוע בונה מה-HTML של Word פסקה עם `paragraphProps.alignment`
- * בלבד. שני דברים הולכים לאיבוד בדרך:
- *
- * 1. **הכיוון.** `dir=RTL` ו-`direction:rtl` אינם מגיעים ל-fragment, ולחוזה של
- *    `paragraphProps` אין בכלל שדה כיוון. הפסקה המודבקת יורשת את הכיוון של
- *    היעד: במסמך Word שה-Normal שלו LTR — היא LTR.
- * 2. **משמעות היישור.** `alignment` הוא ה-`text-align` הפיזי של ה-CSS, והמנוע
- *    כותב אותו מילולית: `right` → `w:jc="right"`. בפסקת `w:bidi` זה **סוף**
- *    השורה, כלומר שמאל (ר' `JC_FOR_ALIGNMENT` ב-docx-style-edit.ts). במסמך
- *    עברי הפסקה נשארת RTL, אבל נצמדת לשמאל.
- *
- * ## מה נמדד על המנוע (superdoc 2.37, ה-dist הארוז)
- *
- * הכיוון נכנס דרך `pPrXml` — `<w:pPr><w:bidi/></w:pPr>` — והמנוע מחיל אותו
- * **רק** על בלוק `complete: true`; בלעדיו הוא נזרק בשקט. `paragraphProps` של
- * אותו בלוק עדיין מוחלים מעליו (ריווח, כניסות, יישור), ולכן היישור עובר שם
- * כערך הלוגי: `right` של פסקת RTL הוא `left`, ולהפך.
- *
- * `complete` פירושו בחוזה „הבלוק כולל את סימן הפסקה שלו”, וזה מה שנכון כאן:
- * פסקה שאחריה בא בלוק נוסף מסתיימת בסימן פסקה, ו-`parse` מוסיף בלוק ריק בסוף
- * כשה-`text/plain` מסתיים בשורה חדשה — כלומר כשגם הפסקה האחרונה הועתקה שלמה.
- * נמדד שבמבנה הפסקאות זה אינו משנה דבר, עם חריג אחד:
- *
- * - **בלוק ראשון בלי `paragraphProps`** מצטרף לפסקה שבסמן (HTML בלי CSS
- *   לפסקה). `complete` היה הופך אותו לפסקה נפרדת, ולכן הוא נשאר כמו שהוא — עם
- *   הכיוון של הפסקה שהוא מצטרף אליה. ב-HTML של Word זה אינו קורה: ה-MsoNormal
- *   נותן לכל פסקה ריווח, כלומר `paragraphProps`.
- * - פסקה אחרונה שהועתקה **בחלקה** (בלי בלוק ריק אחריה) נכנסת גם היא כשלמה:
- *   בלי זה אין לה כיוון, וזה בדיוק הבאג. המחיר — כשמדביקים אותה באמצע שורה,
- *   הטקסט שאחרי הסמן נשאר בפסקה משלו, עם העיצוב שלו, במקום להצטרף לפסקה
- *   המודבקת ולקבל את העיצוב שלה.
- *
- * ## איך נקבע הכיוון של פסקה
- *
- * מה-HTML עצמו, כמו ש-CSS קובע אותו: `direction` ב-`style` של הפסקה, ואחריו
- * כלל ב-`<style>` שחל עליה (Word שם את `direction:rtl` ב-`p.MsoNormal` של מסמך
- * עברי), ואחריו `dir`, ואם אין — מההורה. בלוק של ה-fragment מקבל כיוון רק
- * מפסקה שהטקסט שלה זהה לשלו, בסדר המסמך; בלוק בלי התאמה — כמו שהוא.
- *
- * פסקה LTR אינה משתנה: מה שהמנוע עושה בה היום נכון לה (`right` של LTR הוא
- * באמת ימין), ותיקון כאן היה שינוי התנהגות לתוכן שאיש לא התלונן עליו.
+/** Restore direction for complete HTML paragraphs without inventing paragraph marks.
+ * SuperDoc 2.37 only consumes pPrXml on complete blocks. A final partial block
+ * therefore keeps the engine's existing behavior: forcing it complete would
+ * split the destination suffix into an extra paragraph (issue #170).
  */
+import { generate, parse, type CssNode, type List } from 'css-tree';
+import { calculate, compare } from 'specificity';
 import type { PasteBlock, PasteFragment, PasteParagraph } from './paste-formatting';
 
-type Direction = 'rtl' | 'ltr';
+type Specificity = ReturnType<typeof calculate>;
 
-/** פסקה של ה-HTML: הטקסט שלה, מנורמל להשוואה, והכיוון שחל עליה. */
+type Direction = 'rtl' | 'ltr';
+type DirectionValue = Direction | 'inherit';
 export interface SourceParagraph {
   text: string;
   direction: Direction | null;
 }
 
-/** האלמנטים שה-`parse` הופך לפסקה. מה שמכיל אחד מהם הוא עטיפה, לא פסקה. */
 const BLOCK = 'p, h1, h2, h3, h4, h5, h6, li, div, blockquote, pre';
-
-/** ה-`pPrXml` של פסקת RTL. היישור אינו כאן אלא ב-`paragraphProps`, שהמנוע מחיל מעליו. */
 const BIDI_PPR = '<w:pPr><w:bidi/></w:pPr>';
-
-/** `text-align` של פסקת RTL, כערך שהמנוע כותב ל-`w:jc`: ימין הוא תחילת השורה. */
 const RTL_ALIGNMENT: Readonly<Record<string, string>> = { right: 'left', left: 'right', center: 'center', justify: 'justify' };
+interface Declaration { value: DirectionValue; important: boolean }
+interface CascadeValue extends Declaration { specificity: Specificity; inline: boolean }
+const ZERO: Specificity = { A: 0, B: 0, C: 0 };
 
-/** הצהרת `direction` בתוך גוף של כלל או של `style`. */
-function declaredDirection(declarations: string | null): Direction | null {
-  const match = declarations?.match(/(?:^|[;{\s])direction\s*:\s*(rtl|ltr)\b/i);
-  return match ? (match[1]!.toLowerCase() as Direction) : null;
+function declaration(nodes: List<CssNode>): Declaration | null {
+  let found: Declaration | null = null;
+  nodes.forEach((node) => {
+    if (node.type !== 'Declaration' || node.property.toLowerCase() !== 'direction') return;
+    const value = generate(node.value).trim().toLowerCase();
+    if (!['rtl', 'ltr', 'inherit', 'unset', 'initial'].includes(value)) return;
+    const important = Boolean(node.important);
+    if (found?.important && !important) return;
+    found = { value: value === 'initial' ? 'ltr' : value === 'unset' ? 'inherit' : value as DirectionValue, important };
+  });
+  return found;
 }
 
-/**
- * הכללים שב-`<style>` שקובעים כיוון. Word עוטף את ה-CSS בהערת HTML ומוסיף
- * `@font-face`/`@page`/`@list`; מה שאינו בורר תקין נופל ב-`matches` ומדולג.
- */
-function directionRules(doc: Document): { selector: string; direction: Direction }[] {
-  const rules: { selector: string; direction: Direction }[] = [];
-  for (const style of Array.from(doc.querySelectorAll('style'))) {
-    const css = (style.textContent ?? '').replace(/<!--|-->/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ');
-    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const direction = declaredDirection(body!);
-      if (direction) rules.push({ selector: selector!.trim(), direction });
-    }
-  }
-  return rules;
-}
-
-function matches(element: Element, selector: string): boolean {
+function inlineDirection(element: Element): Declaration | null {
   try {
-    return element.matches(selector);
-  } catch {
-    return false;
+    const ast = parse(element.getAttribute('style') ?? '', { context: 'declarationList' });
+    return ast.type === 'DeclarationList' ? declaration(ast.children) : null;
+  } catch { return null; }
+}
+
+/** Later source order breaks ties only after importance and specificity. */
+function wins(candidate: CascadeValue, previous: CascadeValue | undefined): boolean {
+  if (!previous) return true;
+  if (candidate.important !== previous.important) return candidate.important;
+  if (candidate.inline !== previous.inline) return candidate.inline;
+  return compare(candidate.specificity, previous.specificity) >= 0;
+}
+
+/** Parse inert CSS; no clipboard markup or resource is mounted in the live page. */
+function directions(doc: Document): WeakMap<Element, CascadeValue> {
+  const values = new WeakMap<Element, CascadeValue>();
+  function rules(nodes: List<CssNode>): void {
+    nodes.forEach((node) => {
+      if (node.type === 'Atrule') {
+        const condition = node.prelude ? generate(node.prelude) : '';
+        const active = node.name.toLowerCase() === 'media'
+          ? typeof matchMedia === 'function' && matchMedia(condition).matches
+          : node.name.toLowerCase() === 'supports' && typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports(condition);
+        // Word's @font-face, @page and @list do not declare element direction.
+        if (active && node.block) rules(node.block.children);
+        return;
+      }
+      if (node.type !== 'Rule' || node.prelude.type !== 'SelectorList') return;
+      const declared = declaration(node.block.children);
+      if (!declared) return;
+      node.prelude.children.forEach((selector) => {
+        try {
+          const text = generate(selector);
+          const candidate = { ...declared, specificity: calculate(text), inline: false };
+          // One selector query per rule, rather than retesting all rules at
+          // every paragraph and every ancestor.
+          for (const element of doc.querySelectorAll(text)) {
+            if (wins(candidate, values.get(element))) values.set(element, candidate);
+          }
+        } catch { /* Invalid/unsupported Word selectors have no effect. */ }
+      });
+    });
   }
+  for (const style of doc.querySelectorAll('style')) {
+    const media = style.getAttribute('media');
+    if (media && (typeof matchMedia !== 'function' || !matchMedia(media).matches)) continue;
+    try {
+      const ast = parse((style.textContent ?? '').replace(/<!--|-->/g, ' '));
+      if (ast.type === 'StyleSheet') rules(ast.children);
+    } catch { /* An invalid stylesheet must not abort paste. */ }
+  }
+  return values;
 }
 
-/** הכיוון שנקבע על האלמנט עצמו, לפי סדר הקדימות של CSS. `null` = יורש. */
-function ownDirection(element: Element, rules: readonly { selector: string; direction: Direction }[]): Direction | null {
-  const inline = declaredDirection(element.getAttribute('style'));
-  if (inline) return inline;
-  let fromRules: Direction | null = null;
-  for (const rule of rules) if (matches(element, rule.selector)) fromRules = rule.direction;
-  if (fromRules) return fromRules;
-  const dir = element.getAttribute('dir')?.toLowerCase();
-  return dir === 'rtl' || dir === 'ltr' ? dir : null;
-}
-
-/** בלי רווחים מכל סוג וסימני כיווניות: ה-`parse` מכווץ אותם, וההשוואה היא על הטקסט. */
 function normalized(text: string): string {
   return text.replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '');
 }
 
-/**
- * הטקסט של פסקה כפי שה-`parse` רואה אותו: בלי סמן הרשימה ש-Word כותב כטקסט
- * (`mso-list:Ignore`), שהמנוע הופך למספור.
- */
-function paragraphText(element: Element): string {
-  let text = '';
-  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+/** A nested list item is a separate paragraph; its parent still owns its own text. */
+function paragraphText(element: Element): { text: string; nested: boolean } {
+  const chunks: string[] = [];
+  let nested = false;
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (node.nodeType !== Node.ELEMENT_NODE) return NodeFilter.FILTER_ACCEPT;
+      const child = node as Element;
+      if (child.matches(BLOCK) || child.localName === 'table') {
+        nested = true;
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (/mso-list\s*:\s*ignore/i.test(child.getAttribute('style') ?? '')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest('[style*="mso-list" i]')?.getAttribute('style')?.match(/mso-list\s*:\s*ignore/i)) continue;
-    text += node.nodeValue ?? '';
+    if (node.nodeType === Node.TEXT_NODE) chunks.push(node.nodeValue ?? '');
   }
-  return normalized(text);
+  return { text: normalized(chunks.join('')), nested };
 }
 
-/**
- * הפסקאות של ה-HTML בסדר המסמך, עם הכיוון שלהן. פסקאות בתוך טבלה אינן כאן:
- * ה-fragment מחזיק אותן בתוך בלוק הטבלה, ולא ברצף הבלוקים.
- */
 export function sourceParagraphs(html: string): SourceParagraph[] {
   if (typeof DOMParser === 'undefined' || !html) return [];
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const rules = directionRules(doc);
+  const cascade = directions(doc);
+  const inherited = new WeakMap<Element, Direction | null>();
+  function direction(element: Element): Direction | null {
+    const ancestors: Element[] = [];
+    let node: Element | null = element;
+    while (node && !inherited.has(node)) {
+      ancestors.push(node);
+      node = node.parentElement;
+    }
+    let resolved = node ? inherited.get(node)! : null;
+    for (let ancestor = ancestors.pop(); ancestor; ancestor = ancestors.pop()) {
+      let own = cascade.get(ancestor);
+      const inline = inlineDirection(ancestor);
+      if (inline) {
+        const candidate = { ...inline, specificity: ZERO, inline: true };
+        if (wins(candidate, own)) own = candidate;
+      }
+      const dir = ancestor.getAttribute('dir')?.toLowerCase();
+      const value = own?.value ?? (dir === 'rtl' || dir === 'ltr' ? dir : 'inherit');
+      if (value !== 'inherit') resolved = value;
+      inherited.set(ancestor, resolved);
+    }
+    return resolved;
+  }
   const out: SourceParagraph[] = [];
-  for (const element of Array.from(doc.body?.querySelectorAll(BLOCK) ?? [])) {
-    if (element.querySelector(BLOCK) || element.closest('table')) continue;
-    let direction: Direction | null = null;
-    for (let node: Element | null = element; node && !direction; node = node.parentElement) direction = ownDirection(node, rules);
-    out.push({ text: paragraphText(element), direction });
+  for (const element of doc.body.querySelectorAll(BLOCK)) {
+    if (element.closest('table')) continue;
+    const { text, nested } = paragraphText(element);
+    if (!text && nested) continue;
+    out.push({ text, direction: direction(element) });
   }
   return out;
-}
-
-/** האם יש ב-HTML פסקה שכיוונה RTL — כלומר פסקה שה-`parse` יאבד את הכיוון שלה. */
-export function carriesRtlParagraphs(html: string): boolean {
-  return sourceParagraphs(html).some((paragraph) => paragraph.direction === 'rtl');
 }
 
 function blockText(block: PasteParagraph): string {
   return normalized((block.runs ?? []).map((run) => (typeof run.text === 'string' ? run.text : '')).join(''));
 }
 
-/** פסקת RTL כפי שהמנוע צריך לקבל אותה: `w:bidi` ויישור לוגי. ההנמקה בראש הקובץ. */
 function rtlParagraph(block: PasteParagraph): PasteParagraph {
   const props = block.paragraphProps as { alignment?: string } | undefined;
   const alignment = props?.alignment !== undefined ? RTL_ALIGNMENT[props.alignment] : undefined;
@@ -164,26 +170,32 @@ function rtlParagraph(block: PasteParagraph): PasteParagraph {
   };
 }
 
-/**
- * ה-fragment, עם הכיוון של המקור בכל פסקה שה-HTML שלה RTL. הכלל — בראש הקובץ.
- * בלי פסקת RTL ב-HTML, או בלי התאמה, ה-fragment חוזר כמו שהוא.
- */
-export function withSourceDirection<T extends PasteFragment>(fragment: T, html: string): T {
-  const sources = sourceParagraphs(html);
+export function withSourceDirection<T extends PasteFragment>(fragment: T, source: string | readonly SourceParagraph[]): T {
+  const sources = typeof source === 'string' ? sourceParagraphs(source) : source;
   if (!sources.some((paragraph) => paragraph.direction === 'rtl')) return fragment;
-
+  const byText = new Map<string, { indices: number[]; cursor: number }>();
+  sources.forEach((paragraph, index) => {
+    let queue = byText.get(paragraph.text);
+    if (!queue) byText.set(paragraph.text, queue = { indices: [], cursor: 0 });
+    queue.indices.push(index);
+  });
   let next = 0;
   let changed = false;
-  const blocks = (fragment.blocks ?? []).map((block: PasteBlock, index): PasteBlock => {
+  const original = fragment.blocks ?? [];
+  const blocks = original.map((block: PasteBlock, index): PasteBlock => {
     if (block.kind !== 'paragraph' && block.kind !== 'heading') return block;
     const paragraph = block as PasteParagraph;
-    const text = blockText(paragraph);
-    if (!text) return block;
-    const found = sources.findIndex((source, at) => at >= next && source.text === text);
-    if (found < 0) return block;
+    const queue = byText.get(blockText(paragraph));
+    if (!queue) return block;
+    while (queue.cursor < queue.indices.length && queue.indices[queue.cursor]! < next) queue.cursor++;
+    const found = queue.indices[queue.cursor++];
+    if (found === undefined) return block;
     next = found + 1;
     if (sources[found]!.direction !== 'rtl' || paragraph.pPrXml !== undefined) return block;
-    if (index === 0 && paragraph.paragraphProps === undefined) return block;
+    // The final block may be a partial paragraph. No following block means
+    // there is no copied paragraph mark to justify making it complete.
+    if (paragraph.complete !== true && index === original.length - 1) return block;
+    if (index === 0 && paragraph.paragraphProps === undefined && !paragraph.listIntent && paragraph.kind !== 'heading') return block;
     changed = true;
     return rtlParagraph(paragraph);
   });

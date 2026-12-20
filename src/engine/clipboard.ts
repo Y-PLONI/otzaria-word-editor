@@ -57,7 +57,7 @@ import type { SelectionTarget } from 'superdoc/ui';
 import { reasonText, type CommandOutcome } from './command-adapter';
 import { clipboardChangeMode, receiptFailureText, thrownText, type DocReceipt, type MaybePromise } from './document-api';
 import { destinationSample, marksFromDestinationCapture, marksFromEmptyDocument, type DestinationCapture } from './paste-destination';
-import { withSourceDirection } from './paste-direction';
+import { withSourceDirection, type SourceParagraph } from './paste-direction';
 import { PASTE_STARTED, PASTE_FINISHED } from './paste-events';
 import { readFormat, type FormatReadingSource } from './format-reading';
 import {
@@ -941,7 +941,7 @@ function pasteFailureText(failure: ClipboardFailure | undefined): string {
  */
 export async function pasteFromClipboard(
   host: ClipboardHostTarget,
-  options: { mode?: PasteMode; payload?: ClipboardPayload } = {},
+  options: { mode?: PasteMode; payload?: ClipboardPayload; sourceParagraphs?: readonly SourceParagraph[] } = {},
 ): Promise<CommandOutcome> {
   const editor = (host as ClipboardHost | null | undefined)?.activeEditor;
   const operation = {};
@@ -958,7 +958,7 @@ export async function pasteFromClipboard(
 
 async function performPaste(
   host: ClipboardHostTarget,
-  { mode = 'keep-source', payload: given }: { mode?: PasteMode; payload?: ClipboardPayload } = {},
+  { mode = 'keep-source', payload: given, sourceParagraphs }: { mode?: PasteMode; payload?: ClipboardPayload; sourceParagraphs?: readonly SourceParagraph[] } = {},
 ): Promise<CommandOutcome> {
   const destinationDoc = docOf(host);
   const clipboard = destinationDoc?.clipboard;
@@ -1033,7 +1033,7 @@ async function performPaste(
     }
     const plan =
       mode === 'keep-source'
-        ? keepSourcePlan(parsed.plan, payload)
+        ? keepSourcePlan(parsed.plan, payload, sourceParagraphs)
         : destination?.ok
           ? reformatPlan(parsed.plan, mode, destination.marks)
           : parsed.plan;
@@ -1215,10 +1215,10 @@ async function readDestination(
  * ב-engine/paste-direction.ts). רק לתכנית שנבנתה מה-HTML: ה-fragment הפרטי של
  * המנוע כבר נושא את ה-`w:bidi` של המקור.
  */
-function keepSourcePlan(plan: ClipboardPlan, payload: ClipboardPayload): ClipboardPlan {
+function keepSourcePlan(plan: ClipboardPlan, payload: ClipboardPayload, sources?: readonly SourceParagraph[]): ClipboardPlan {
   const html = textItem(payload, 'text/html');
   if (plan.summary?.sourceKind !== 'html' || !html) return plan;
-  const fragment = withSourceDirection(plan.fragment as unknown as PasteFragment, html);
+  const fragment = withSourceDirection(plan.fragment as unknown as PasteFragment, sources ?? html);
   return fragment === (plan.fragment as unknown) ? plan : { ...plan, fragment: fragment as unknown as ClipboardPlan['fragment'] };
 }
 
