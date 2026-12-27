@@ -227,8 +227,8 @@ const bookCompletionTooltip = computed(() => {
 /* הקלטה פעילה. הגוון של „פקד דלוק” עדין מדי למצב שבו המיקרופון פתוח — המשתמש
    לא הבחין שההקלטה עובדת (issue #122) — ולכן כאן הכפתור כולו מתמלא. בזמן
    ההתחלה הוא רק מהבהב: השירות עוד אינו שומע. */
-.ribbon-dictation--listening,
-.ribbon-dictation--listening:hover:not(:disabled) {
+.word-btn.ribbon-dictation--listening,
+.word-btn.ribbon-dictation--listening:hover:not(:disabled) {
   background: var(--color-error);
   border-color: var(--color-error);
   color: var(--color-on-error);
