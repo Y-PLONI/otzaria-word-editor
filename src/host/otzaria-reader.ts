@@ -538,7 +538,7 @@ export const SEND_TO_DOCUMENT_ITEM_ID = 'otzaria-word-send-to-document';
 export const SEND_TO_DOCUMENT_ITEM = {
   id: SEND_TO_DOCUMENT_ITEM_ID,
   title: 'שלח למסמך',
-  icon: 'document_text_24_regular',
+  icon: 'document_word_24_regular',
   contexts: ['reader-selection', 'reader-page-shape-selection'],
   openPlugin: true,
 } as const;

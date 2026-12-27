@@ -39,7 +39,7 @@
         {
           "id": "otzaria-word-send-to-document",
           "title": "שלח למסמך",
-          "icon": "document_text_24_regular",
+          "icon": "document_word_24_regular",
           "contexts": ["reader-selection", "reader-page-shape-selection"],
           "openPlugin": true
         }
