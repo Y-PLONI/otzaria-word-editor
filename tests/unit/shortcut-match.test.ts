@@ -143,6 +143,6 @@ describe('matchAny', () => {
   });
 
   it('צירוף שאינו ברשימה מחזיר undefined', () => {
-    expect(matchAny(key({ code: 'KeyG', ctrlKey: true }), SHORTCUTS)).toBeUndefined();
+    expect(matchAny(key({ code: 'F2', ctrlKey: true }), SHORTCUTS)).toBeUndefined();
   });
 });

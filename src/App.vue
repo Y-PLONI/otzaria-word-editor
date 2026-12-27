@@ -257,6 +257,13 @@
       @replace-all="onReplaceAllText"
     />
 
+    <GoToPageDialog
+      :is-open="isGoToPageOpen"
+      :total-pages="goToPageTotal"
+      @close="closeGoToPage"
+      @submit="onGoToPage"
+    />
+
     <AboutDialog
       :is-open="isAboutOpen"
       @close="isAboutOpen = false"
@@ -782,9 +789,11 @@ import { createDirectionShortcut } from './ui/shortcuts/direction';
 import { watchUndoRedoKeys, type UndoRedoWatcher } from './ui/shortcuts/undo-redo-watch';
 import { createFocusRing } from './ui/shortcuts/focus-ring';
 import { focusDocument } from './engine/focus';
+import { goToPage, goToPageCount } from './engine/go-to-page';
 import { createCaretKeeper } from './ui/shell/caret-keeper';
 import { watchCaretFocus, type CaretFocusHandle } from './ui/shell/caret-focus';
 
+const GoToPageDialog = lazyPanel(() => import('./ui/panels/GoToPageDialog.vue'));
 const MacrosDialog = lazyPanel(() => import('./ui/panels/MacrosDialog.vue'));
 const OpenDocumentDialog = lazyPanel(() => import('./ui/panels/OpenDocumentDialog.vue'));
 const ShortcutManagerDialog = lazyPanel(() => import('./ui/panels/ShortcutManagerDialog.vue'));
@@ -1053,6 +1062,8 @@ const findMode = ref<'find' | 'replace'>('find');
 const findInitialQuery = ref('');
 const titleBarRef = ref<InstanceType<typeof TitleBar> | null>(null);
 const isAboutOpen = ref(false);
+const isGoToPageOpen = ref(false);
+const goToPageTotal = ref(1);
 const isBugReportOpen = ref(false);
 const isShortcutsHelpOpen = ref(false);
 /**
@@ -5142,6 +5153,32 @@ function openFindDialog(mode: 'find' | 'replace', initialQuery = ''): void {
   void reportSearch(searchAdapter?.open());
 }
 
+function openGoToPage(): void {
+  if (isActiveEditorBlocked()) return;
+  const total = goToPageCount(activeSuperdoc.value);
+  if (total === null) {
+    setStatus('המסמך עדיין נטען', true);
+    return;
+  }
+  goToPageTotal.value = total;
+  isGoToPageOpen.value = true;
+}
+
+function closeGoToPage(): void {
+  isGoToPageOpen.value = false;
+  returnOrphanedFocus();
+}
+
+async function onGoToPage(page: number): Promise<void> {
+  const opened = activeSuperdoc.value;
+  closeGoToPage();
+  // הגלילה אחרי החזרת המיקוד: מיקוד המסמך עשוי לגלול אל הסמן.
+  await nextTick();
+  await nextTick();
+  if (!opened || activeSuperdoc.value !== opened) return;
+  if (!goToPage(opened, page)) setStatus(`המעבר לעמוד ${page} נכשל`, true);
+}
+
 async function onRunCommandFromTellMe(id: string, payload?: unknown): Promise<void> {
   if (isActiveEditorBlocked()) return;
   if (!commandAdapter.value) {
@@ -5541,6 +5578,10 @@ function closeTopmostLayer(): boolean {
     isAboutOpen.value = false;
     return true;
   }
+  if (isGoToPageOpen.value) {
+    closeGoToPage();
+    return true;
+  }
   if (isBugReportOpen.value) {
     isBugReportOpen.value = false;
     return true;
@@ -5587,6 +5628,7 @@ const runShellAction = createShellActionRunner({
   save: (saveAs) => void onSave(saveAs),
   print: () => void onPrint(),
   openFind: (mode) => openFindDialog(mode),
+  openGoToPage,
   openLink: () => void linkDialog.open(),
   // Ctrl+N ו-Ctrl+O פותחים את אותו דיאלוג בדיוק כמו הכפתורים ברצועה: „מסמך
   // חדש” ו„פתח קובץ” הם שני חצאי אותו מסך, ולא שתי פעולות שונות. ה-`intent`

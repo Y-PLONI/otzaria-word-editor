@@ -12,6 +12,7 @@ function setup(over: Partial<ShellActionDeps> = {}) {
     save: vi.fn(),
     print: vi.fn(),
     openFind: vi.fn(),
+    openGoToPage: vi.fn(),
     closeTopmost: vi.fn(() => true),
     newDocument: vi.fn(),
     openDocument: vi.fn(),
@@ -182,6 +183,7 @@ describe('createShellActionRunner', () => {
     run('focus-mode');
     run('find-next');
     run('find-prev');
+    run('go-to-page');
 
     expect(deps.insertNote).toHaveBeenNthCalledWith(1, 'footnote');
     expect(deps.insertNote).toHaveBeenNthCalledWith(2, 'endnote');
@@ -189,6 +191,7 @@ describe('createShellActionRunner', () => {
     expect(deps.toggleFocusMode).toHaveBeenCalledTimes(1);
     expect(deps.findAgain).toHaveBeenNthCalledWith(1, 'next');
     expect(deps.findAgain).toHaveBeenNthCalledWith(2, 'prev');
+    expect(deps.openGoToPage).toHaveBeenCalledTimes(1);
 
     run('space-before-toggle');
     run('insert-citation');

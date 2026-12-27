@@ -282,7 +282,7 @@ describe('המנתב', () => {
 
   it('צירוף לא מוכר אינו נבלע', () => {
     const { dispatcher, runCommand, runAction } = setup();
-    const keyEvent = event({ code: 'KeyG', ctrlKey: true });
+    const keyEvent = event({ code: 'F2', ctrlKey: true });
 
     expect(dispatcher.handle(keyEvent)).toBe(false);
     expect(keyEvent.preventDefault).not.toHaveBeenCalled();

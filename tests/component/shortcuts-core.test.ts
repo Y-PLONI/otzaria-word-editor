@@ -1027,6 +1027,7 @@ describe('מה שהקיצורים אינם עושים', () => {
       { code: 'KeyN', ctrlKey: true },
       { code: 'KeyO', ctrlKey: true },
       { code: 'KeyP', ctrlKey: true },
+      { code: 'KeyG', ctrlKey: true },
       { code: 'Enter', ctrlKey: true },
       { code: 'NumpadEnter', ctrlKey: true },
       { code: 'Digit8', ctrlKey: true, shiftKey: true },
