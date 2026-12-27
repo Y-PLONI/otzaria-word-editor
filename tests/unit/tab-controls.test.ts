@@ -83,7 +83,11 @@ describe('פקדי הלשוניות פריסה, הפניות, סקירה, אוצ
     }
     const app = readFileSync(join(process.cwd(), 'src/App.vue'), 'utf8');
     expect(app).toContain('insertCitation(');
-    expect(app).toContain('openSearchTab(');
+    // החיפוש עובר דרך העטיפה שמוסיפה את ברירות המחדל, והיא זו שקוראת ל-SDK.
+    expect(app).toContain('searchWithUserDefaults(');
+    const reader = readFileSync(join(process.cwd(), 'src/host/otzaria-reader.ts'), 'utf8');
+    const wrapper = reader.slice(reader.indexOf('function searchWithUserDefaults('));
+    expect(wrapper).toContain('openSearchTab(');
     expect(app).toContain('openLibrary()');
   });
 
