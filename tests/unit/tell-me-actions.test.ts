@@ -105,11 +105,13 @@ describe('קטלוג הפקודות Tell Me (tell-me-actions)', () => {
     expect(unknown).toEqual([]);
   });
 
-  it('פקדים שהוסרו מהרצועה אינם נשארים בתוצאות החיפוש', () => {
-    // „סגנון תורני” ירד מלשונית „אוצריא”: להשאיר אותו כאן היה מוליך
-    // משתמש ללשונית שבה אין עוד פקד כזה.
-    const ids = searchTellMeActions('סגנון תורני').map((action) => action.id);
-    expect(ids).not.toContain('otzaria-torah-styles');
+  it('חיפוש „סגנון תורני” מוצא את שלושת הסגנונות ומוליך ללשונית שלהם', () => {
+    const found = searchTellMeActions('סגנון תורני').filter((action) => action.ribbonTab === 'otzaria');
+    expect(found.map((action) => action.id).sort()).toEqual([
+      'otzaria-style-chidush',
+      'otzaria-style-kushya',
+      'otzaria-style-terutz',
+    ]);
   });
 
   it('מזהי הפעולות המוצעות קיימים כולם בקטלוג', () => {
