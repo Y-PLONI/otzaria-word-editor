@@ -91,15 +91,14 @@ describe('פקדי הלשוניות פריסה, הפניות, סקירה, אוצ
     expect(app).toContain('openLibrary()');
   });
 
-  it('„חידוש”/„קושיא”/„תירוץ” אינם חוזרים כפקדים מנוטרלים', () => {
-    // הם היו כאן שלושה כפתורים מנוטרלים עם הסבר, כי אין למנוע פעולה ציבורית
-    // שיוצרת סגנון פסקה בשם (`doc.styles.apply` מקבל `scope:'docDefaults'`
-    // בלבד). הם ירדו מהלשונית כפקד שאינו נצרך; הבקשה למנוע נשארה פתוחה
-    // (superdoc/docx-editor#3975), ואם תתקבל — החזרה שלהם היא חיווט לפעולה
-    // אמיתית, לא `:disabled="true"`.
+  it('„חידוש”/„קושיא”/„תירוץ” פעילים ומחוברים להחלת הסגנון', () => {
+    // הם היו פעם שלושה כפתורים מנוטרלים לצמיתות, וירדו. החזרה שלהם היא חיווט
+    // לפעולה אמיתית (engine/named-style.ts), ולא `:disabled="true"`.
     const tab = SOURCES.get('OtzariaTab.vue')!;
-    for (const label of ['חידוש', 'קושיא', 'תירוץ']) {
-      expect(controls(tab).map(labelOf), label).not.toContain(label);
+    for (const [label, key] of [['חידוש', 'chidush'], ['קושיא', 'kushya'], ['תירוץ', 'terutz']]) {
+      const control = controls(tab).find((item) => labelOf(item) === label);
+      expect(control, label).toContain(`@click="torah.apply('${key}')"`);
+      expect(control, label).toContain(':disabled="!torah.enabled.value"');
     }
   });
 

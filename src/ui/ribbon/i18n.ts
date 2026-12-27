@@ -580,6 +580,16 @@ const EN: Readonly<Record<string, string>> = {
   'יש לפתוח מסמך ולסמן בו את הטקסט לחיפוש':
     'Open a document and select the text to search',
   'השלמה מהספר': 'Complete from Book',
+  'סגנון תורני': 'Torah Styles',
+  'חידוש': 'Insight',
+  'החלת הסגנון „חידוש” על הפסקה. בפעם הראשונה הסגנון נוסף למסמך':
+    'Apply the “Insight” style to the paragraph. The first use adds the style to the document',
+  'קושיא': 'Question',
+  'החלת הסגנון „קושיא” על הפסקה. בפעם הראשונה הסגנון נוסף למסמך':
+    'Apply the “Question” style to the paragraph. The first use adds the style to the document',
+  'תירוץ': 'Answer',
+  'החלת הסגנון „תירוץ” על הפסקה. בפעם הראשונה הסגנון נוסף למסמך':
+    'Apply the “Answer” style to the paragraph. The first use adds the style to the document',
   'הקלטה': 'Dictate',
   'דיבור': 'Voice',
   'להורדה': 'Download',

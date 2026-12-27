@@ -115,6 +115,15 @@ jobs:
           NODE_OPTIONS: --experimental-websocket
         run: node scripts/qa/run-all.mjs scripts/qa/justify-last-line-qa.mjs
 
+      # A named style is created through the engine's template transaction. Only
+      # the real engine can show that it lands in the DOCX and nothing else moves.
+      - name: Browser torah style regressions
+        timeout-minutes: 5
+        env:
+          CHROME: /usr/bin/google-chrome
+          NODE_OPTIONS: --experimental-websocket
+        run: node scripts/qa/run-all.mjs scripts/qa/torah-styles-qa.mjs
+
       # `fail-on-warnings: true` משקף את החנות, שחוסמת גם על אזהרות. dist עובר
       # ב-0 אזהרות, ולכן זה שער אמיתי ולא רעש.
       #
