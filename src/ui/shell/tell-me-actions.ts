@@ -601,7 +601,7 @@ export const TELL_ME_ACTIONS: readonly TellMeAction[] = [
     category: 'בית > עריכה',
     description: 'מעבר לעמוד לפי מספרו',
     keywords: ['מעבר אל', 'עבור אל', 'קפיצה לעמוד', 'עמוד', 'go to', 'goto', 'page'],
-    shortcut: 'Ctrl+G',
+    shortcut: shortcutLabel('go-to-page'),
     icon: 'pageNumber',
     shellAction: 'go-to-page',
   },
