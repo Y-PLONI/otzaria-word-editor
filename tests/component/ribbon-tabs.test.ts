@@ -458,6 +458,15 @@ describe('„אוצריא”', () => {
     expect(wrapper.emitted('toggle-dictation')).toHaveLength(1);
   });
 
+  it.each(['idle', 'starting', 'listening'] as const)('מצב ההקלטה %s מסומן על הכפתור', async (dictationState) => {
+    const { wrapper } = mountUi(OtzariaTab, { superdoc: withSelection(), props: { dictationState } });
+    await settle();
+    const button = wrapper.get('.ribbon-dictation');
+    expect(button.classes()).toContain(`ribbon-dictation--${dictationState}`);
+    expect(button.classes('active')).toBe(dictationState === 'listening');
+    expect(button.attributes('aria-pressed')).toBe(String(dictationState === 'listening'));
+  });
+
   it('מסמך לקריאה בלבד עדיין אינו מאפשר להתחיל הכתבה', async () => {
     const { wrapper } = mountUi(OtzariaTab, {
       superdoc: withSelection(),
