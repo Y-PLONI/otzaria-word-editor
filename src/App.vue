@@ -461,7 +461,7 @@ import {
   normalizeSelectedText,
   openLibrary,
   openOtzariaLink,
-  openSearchTab,
+  searchWithUserDefaults,
   registerSendToDocumentItem,
   registerEditBookItem,
   handleSendToDocument,
@@ -5411,7 +5411,7 @@ async function onSearchOtzaria(): Promise<void> {
     setStatus('סמנו במסמך את הטקסט לחיפוש, ואז לחצו „חיפוש באוצריא”');
     return;
   }
-  reportReader(await openSearchTab({ query }));
+  reportReader(await searchWithUserDefaults(query));
 }
 
 async function onOpenLibrary(): Promise<void> {

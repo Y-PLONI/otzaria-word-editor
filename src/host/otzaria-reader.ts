@@ -14,6 +14,7 @@
 import type { SuperDoc } from 'superdoc';
 import { call, isPermissionDenied, hostErrorCode } from './otzaria-client';
 import { EDIT_BOOK_ITEM } from './edit-book';
+import { readSearchDefaults } from './search-defaults';
 import { readDocSelection, type SelectionDocumentApi } from '../engine/doc-selection';
 import type { OtzariaLinkTarget } from '../engine/otzaria-link';
 import {
@@ -59,6 +60,7 @@ export const READER_PERMISSIONS: Record<string, string> = {
   'library.resolveRef': 'library.books.read',
   'reader.openBook': 'reader.open',
   'reader.addToolbarItem': 'reader.toolbar',
+  'settings.getMany': 'settings.read',
 };
 
 /**
@@ -160,6 +162,17 @@ export function openLibrary(): Promise<ReaderResult> {
 export function openSearchTab(args: OpenSearchTabArgs): Promise<ReaderResult> {
   const { query, ...rest } = args;
   return callAck('reader.openSearchTab', 'פתיחת החיפוש באוצריא נכשלה', { query, ...rest });
+}
+
+/**
+ * חיפוש לפי ברירות המחדל שהמשתמש קבע באוצריא. הגדרה שאוצריא דוחה (גרסה עם
+ * אפשרויות אחרות) אינה סיבה לא לחפש: הפתיחה חוזרת בלי ההגדרות.
+ */
+export async function searchWithUserDefaults(query: string): Promise<ReaderResult> {
+  const settings = await readSearchDefaults();
+  if (!settings) return openSearchTab({ query });
+  const outcome = await openSearchTab({ query, settings });
+  return !outcome.ok && outcome.reason === 'error.invalid_params' ? openSearchTab({ query }) : outcome;
 }
 
 /**
