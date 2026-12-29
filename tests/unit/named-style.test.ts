@@ -59,9 +59,10 @@ describe('ensureNamedStyle', () => {
   });
 
   it('מסמך שהוחלף בזמן הקריאה אינו מקבל את הסגנון', async () => {
-    const h = host({ isCurrent: () => false }, []);
+    const h = host({ isCurrent: () => false });
     expect(await ensureNamedStyle(h.value, DEFINITION)).toMatchObject({ ok: false, reason: 'superseded' });
     expect(h.edits).toEqual([]);
+    expect(h.readStyles).not.toHaveBeenCalled();
   });
 
   it('כשל של המארח מגיע לקורא כמות שהוא', async () => {

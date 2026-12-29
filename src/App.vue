@@ -2248,7 +2248,11 @@ async function applyStyleEdit(
           /* הפקודה עדיין תנסה; כשל שלה מדווח כרגיל */
         }
       }
-      const outcome = await commandAdapter.value.run('linked-style', stylePayload(edited.id));
+      const adapter = commandAdapter.value;
+      if (activeSession.value !== session || swap?.current !== current || !adapter) {
+        return { ok: false, message: 'הסגנון נוצר במסמך המקורי, אך המסמך הוחלף', reason: 'superseded' };
+      }
+      const outcome = await adapter.run('linked-style', stylePayload(edited.id));
       if (!outcome.ok) return outcome;
     }
     return { ok: true, styleId: edited.id };
@@ -2262,6 +2266,10 @@ async function applyStyleEdit(
 }
 
 provide(STYLE_DOCUMENT, {
+  selectionKey() {
+    const target = swap?.current?.ui.selection.getSnapshot().selectionTarget;
+    return target ? selectionKey(target) : null;
+  },
   async readStyles() {
     const current = swap?.current;
     if (!current) return null;

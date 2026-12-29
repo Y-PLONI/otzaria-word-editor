@@ -21,7 +21,7 @@ function setup() {
   const B = { id:'B', pendingRestore:false, swap:{current:null as unknown}, keeper:{state:{}}, text: 'B unsaved important', dirty: false, save: {snapshot:{isSaving:false}, hold: () => () => {}, markDirty: () => { B.dirty = true; }} };
   const activeSession = {value:A};
   let target={blockId:'first',offset:0};
-  const current = {superdoc:A,ui:{selection:{getSnapshot:()=>({selectionTarget:target})}}};
+  const current = {superdoc:A,ui:{selection:{getSnapshot:()=>({selectionTarget:target}),apply:async()=>{}}}};
   const swap = {current};
   A.swap.current=current; B.swap.current={superdoc:B,ui:current.ui};
   const exports = deferred<string>();
@@ -37,7 +37,7 @@ function setup() {
     vm.runInContext(ts.transpileModule(source.slice(from,to),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
   }
   const apply=(edit={kind:'modify',id:'Normal',format:{fontSizePt:18}},options={})=>vm.runInContext('applyStyleEdit',context)(edit,options);
-  return {A,B,env,exports,edits,apply,moveSelection(){target={blockId:'second',offset:0};}, canSleep:()=>vm.runInContext('sleepCandidate(activeSession.value, false)',context), closeA:()=>vm.runInContext('onDocumentTabClose("A")',context),switchToB(){activeSession.value=B;swap.current={superdoc:B,ui:current.ui};}};
+  return {A,B,env,exports,edits,apply,selection:current.ui.selection,moveSelection(){target={blockId:'second',offset:0};}, canSleep:()=>vm.runInContext('sleepCandidate(activeSession.value, false)',context), closeA:()=>vm.runInContext('onDocumentTabClose("A")',context),switchToB(){activeSession.value=B;swap.current={superdoc:B,ui:current.ui};}};
 }
 
 describe('style edit session lifecycle',()=>{
@@ -76,6 +76,28 @@ describe('style edit session lifecycle',()=>{
   it('does not apply a new style to a selection moved while the source is exported',async()=>{
     const s=setup();const pending=s.apply(undefined,{applyToSelection:true});await Promise.resolve();s.moveSelection();s.exports.resolve('snapshot');
     expect(await pending).toMatchObject({ok:false,reason:'superseded'});expect(s.edits).toHaveLength(0);
+  });
+
+  it('does not apply a style with the new adapter after an asynchronous focus restore', async () => {
+    const s = setup();
+    const restoring = deferred<void>();
+    const restored = deferred<void>();
+    const applied: string[] = [];
+    s.selection.apply = () => {
+      restoring.resolve();
+      return restored.promise;
+    };
+    s.env.commandAdapter.value = { run: async () => { applied.push('A'); return { ok: true }; } };
+    const pending = s.apply(undefined, { applyToSelection: true });
+    s.exports.resolve('snapshot');
+    await restoring.promise;
+    s.switchToB();
+    s.env.commandAdapter.value = { run: async () => { applied.push('B'); return { ok: true }; } };
+    restored.resolve();
+    expect(await pending).toMatchObject({ ok: false, reason: 'superseded' });
+    expect(applied).toEqual([]);
+    expect(s.A.dirty).toBe(true);
+    expect(s.B.dirty).toBe(false);
   });
 
 });

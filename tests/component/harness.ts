@@ -1423,10 +1423,11 @@ export function mountUi(component: Component, options: HarnessOptions = {}): Har
    */
   const styleEdits: Harness['styleEdits'] = [];
   provide[STYLE_DOCUMENT as unknown as symbol] = {
+    selectionKey: () => 'selection',
     readStyles: async () => (superdocRef.value ? options.stylesXml ?? STYLE_SHEET_DOUBLE : null),
     applyEdit: async (edit, editOptions) => {
       styleEdits.push({ edit, options: editOptions });
-      return { ok: true };
+      return { ok: true, styleId: edit.kind === 'create' ? 'NewStyle' : undefined };
     },
   } satisfies StyleDocumentHandle;
 

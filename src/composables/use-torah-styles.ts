@@ -23,6 +23,8 @@ export function useTorahStyles() {
   async function apply(key: TorahStyleKey): Promise<void> {
     const origin = superdoc.value;
     if (!handle || !origin || !enabled.value) return;
+    const selection = handle.selectionKey();
+    if (selection === null) return;
     const definition = TORAH_STYLES[key];
     busy.value = true;
     try {
@@ -31,17 +33,16 @@ export function useTorahStyles() {
           doc: (origin as { activeEditor?: { doc?: unknown } | null }).activeEditor?.doc,
           readStyles: () => handle.readStyles(),
           applyEdit: (edit, options) => handle.applyEdit(edit, options),
-          isCurrent: () => superdoc.value === origin,
+          isCurrent: () => superdoc.value === origin && handle.selectionKey() === selection,
         },
         definition,
         { applyToSelection: true },
       );
+      if (superdoc.value !== origin) return;
       if (outcome.ok && !outcome.created) {
-        // `run` מדווחת בעצמה.
-        await styleCmd.run(stylePayload(outcome.styleId ?? ''));
+        if (handle.selectionKey() === selection) await styleCmd.run(stylePayload(outcome.styleId));
         return;
       }
-      if (superdoc.value !== origin) return;
       report(outcome.ok ? { ok: true } : outcome, 'torah-style');
       if (outcome.ok) notify(`הסגנון „${definition.name}” נוסף למסמך והוחל על הפסקה`);
     } finally {

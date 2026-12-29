@@ -39,7 +39,7 @@ export interface NamedStyleHost {
 }
 
 export type NamedStyleOutcome =
-  | { ok: true; styleId?: string; created: boolean }
+  | { ok: true; styleId: string; created: boolean }
   | Extract<CommandOutcome, { ok: false }>;
 
 interface KnownStyle {
@@ -72,7 +72,8 @@ async function catalogStyles(doc: unknown): Promise<KnownStyle[] | null> {
     });
     if (catalog?.sourceStatus?.styles !== 'present' || !catalog.items) return null;
     return catalog.items.filter(
-      (item): item is KnownStyle => typeof item.id === 'string' && typeof item.name === 'string',
+      (item): item is KnownStyle =>
+        typeof item?.id === 'string' && typeof item.name === 'string' && typeof item.type === 'string',
     );
   } catch {
     return null;
@@ -104,8 +105,11 @@ export async function ensureNamedStyle(
   definition: NamedStyleDefinition,
   options: { applyToSelection?: boolean } = {},
 ): Promise<NamedStyleOutcome> {
-  const known = (await catalogStyles(host.doc)) ?? listStyles(await host.readStyles());
-  if (!host.isCurrent()) return { ok: false, message: 'המסמך הוחלף באמצע הפעולה', reason: 'superseded' };
+  const superseded = { ok: false, message: 'המסמך או הבחירה השתנו באמצע הפעולה', reason: 'superseded' } as const;
+  const catalog = await catalogStyles(host.doc);
+  if (!host.isCurrent()) return superseded;
+  const known = catalog ?? listStyles(await host.readStyles());
+  if (!host.isCurrent()) return superseded;
 
   const existing = findByName(known, definition.name);
   if (existing) {
@@ -126,5 +130,7 @@ export async function ensureNamedStyle(
     },
     options,
   );
-  return outcome.ok ? { ok: true, styleId: outcome.styleId, created: true } : outcome;
+  if (!outcome.ok) return outcome;
+  if (!outcome.styleId) return { ok: false, message: 'מזהה הסגנון אינו זמין', reason: 'style-edit-refused' };
+  return { ok: true, styleId: outcome.styleId, created: true };
 }

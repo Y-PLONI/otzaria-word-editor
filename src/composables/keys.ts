@@ -69,6 +69,8 @@ export const STYLE_GALLERY: InjectionKey<Ref<StyleGalleryState>> = Symbol('style
  * כטרנזקציה על המופע המקורי, עם הגנת revision. תוכן והיסטוריה נשמרים.
  */
 export interface StyleDocumentHandle {
+  /** מיקום הבחירה הנוכחי, או null כשהמנוע אינו זמין. */
+  selectionKey(): string | null;
   /** ‏`styles.xml` של המסמך כפי שהוא עכשיו, או `null` כשאין מסמך או שהייצוא נכשל. */
   readStyles(): Promise<string | null>;
   /**
