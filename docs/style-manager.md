@@ -12,6 +12,8 @@
 
 יישור פסקה מפוענח לפי bidi האפקטיבי דרך docDefaults ושרשרת basedOn, כולל ביטול מפורש של bidi בסגנון LTR.
 
+הוספת סגנון בשם מהקוד, בלי דיאלוג, עוברת ב-`ensureNamedStyle` (`src/engine/named-style.ts`). סגנון קיים אינו נדרס.
+
 אימות ממוקד:
 
 - `npm exec vitest run tests/unit/live-style-edit.test.ts tests/unit/style-edit-lifecycle.test.ts tests/unit/docx-style-edit.test.ts tests/component/style-manager.test.ts`

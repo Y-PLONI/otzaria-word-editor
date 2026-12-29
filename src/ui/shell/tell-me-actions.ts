@@ -1233,6 +1233,33 @@ export const TELL_ME_ACTIONS: readonly TellMeAction[] = [
     icon: 'export',
     customAction: 'export-otzaria',
   },
+  {
+    id: 'otzaria-style-chidush',
+    title: 'סגנון „חידוש”',
+    category: 'אוצריא',
+    description: inTab('otzaria', 'חידוש'),
+    keywords: ['חידוש', 'סגנון תורני', 'סגנון', 'chidush'],
+    icon: 'pilcrow',
+    ribbonTab: 'otzaria',
+  },
+  {
+    id: 'otzaria-style-kushya',
+    title: 'סגנון „קושיא”',
+    category: 'אוצריא',
+    description: inTab('otzaria', 'קושיא'),
+    keywords: ['קושיא', 'סגנון תורני', 'סגנון', 'question'],
+    icon: 'comment',
+    ribbonTab: 'otzaria',
+  },
+  {
+    id: 'otzaria-style-terutz',
+    title: 'סגנון „תירוץ”',
+    category: 'אוצריא',
+    description: inTab('otzaria', 'תירוץ'),
+    keywords: ['תירוץ', 'סגנון תורני', 'סגנון', 'answer'],
+    icon: 'accept',
+    ribbonTab: 'otzaria',
+  },
 
   // --- מאקרו ---
   {

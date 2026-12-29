@@ -71,6 +71,37 @@
         @click="$emit('toggle-book-completion')"
       />
     </RibbonGroup>
+    <!-- סגנונות בשם, שנוספים למסמך בלחיצה הראשונה (engine/named-style.ts).
+         אינם תלויים ב-SDK, ולכן פעילים גם מחוץ לאוצריא. -->
+    <RibbonGroup
+      title="סגנון תורני"
+      icon="pilcrow"
+    >
+      <RibbonButton
+        icon="pilcrow"
+        label="חידוש"
+        variant="large"
+        :tooltip="torah.enabled.value ? 'החלת הסגנון „חידוש” על הפסקה. בפעם הראשונה הסגנון נוסף למסמך' : TORAH_STYLE_NEEDS_CARET"
+        :disabled="!torah.enabled.value"
+        @click="torah.apply('chidush')"
+      />
+      <RibbonButton
+        icon="comment"
+        label="קושיא"
+        variant="large"
+        :tooltip="torah.enabled.value ? 'החלת הסגנון „קושיא” על הפסקה. בפעם הראשונה הסגנון נוסף למסמך' : TORAH_STYLE_NEEDS_CARET"
+        :disabled="!torah.enabled.value"
+        @click="torah.apply('kushya')"
+      />
+      <RibbonButton
+        icon="accept"
+        label="תירוץ"
+        variant="large"
+        :tooltip="torah.enabled.value ? 'החלת הסגנון „תירוץ” על הפסקה. בפעם הראשונה הסגנון נוסף למסמך' : TORAH_STYLE_NEEDS_CARET"
+        :disabled="!torah.enabled.value"
+        @click="torah.apply('terutz')"
+      />
+    </RibbonGroup>
   </div>
 </template>
 
@@ -92,6 +123,7 @@ import RibbonButton from '../common/RibbonButton.vue';
 import { ACTIVE_SUPERDOC } from '../../../engine/document-api';
 import { isAvailable } from '../../../host/otzaria-client';
 import { canInsertText } from '../../../host/otzaria-reader';
+import { useTorahStyles } from '../../../composables/use-torah-styles';
 
 const props = withDefaults(
   defineProps<{
@@ -113,6 +145,9 @@ defineEmits<{
 }>();
 
 const superdoc = inject(ACTIVE_SUPERDOC, shallowRef<SuperDoc | null>(null));
+
+const torah = useTorahStyles();
+const TORAH_STYLE_NEEDS_CARET = 'יש לפתוח מסמך ולהציב בו את הסמן';
 
 const OUTSIDE_OTZARIA = 'זמין רק כשהעורך פועל בתוך אוצריא';
 

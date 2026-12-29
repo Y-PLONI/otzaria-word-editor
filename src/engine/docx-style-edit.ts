@@ -85,7 +85,17 @@ export interface StyleInfo {
 
 export type StyleEdit =
   | { kind: 'modify'; id: string; basedOn?: string | null; next?: string | null; format: StyleFormat }
-  | { kind: 'create'; name: string; type: StyleKind; basedOn: string | null; next: string | null; format: StyleFormat }
+  | {
+      kind: 'create';
+      name: string;
+      type: StyleKind;
+      /** חסר = סגנון ברירת המחדל מאותו סוג; `null` = בלי בסיס. */
+      basedOn?: string | null;
+      next: string | null;
+      /** סגנון עברי: `w:bidi` בפסקה ו-`w:rtl` בריצה. חסר = לפי הבסיס. */
+      rtl?: boolean;
+      format: StyleFormat;
+    }
   | { kind: 'rename'; id: string; name: string }
   | { kind: 'delete'; id: string };
 
@@ -859,6 +869,20 @@ function setReference(style: Element, name: 'basedOn' | 'next', value: string | 
   return withChild(style, name, value === null ? null : leaf(style.prefix, name, value), STYLE_ORDER);
 }
 
+/**
+ * כיוון מפורש: `w:bidi` ב-`pPr` ו-`w:rtl` ב-`rPr`. שניהם נחוצים — הראשון קובע
+ * את כיוון הפסקה, והשני את הצד המורכב (`szCs`, `bCs`, `cs`) של הטקסט.
+ */
+function withDirection(style: Element, kind: StyleKind, rtl: boolean): Element {
+  const p = style.prefix;
+  const value = rtl ? undefined : '0';
+  let out = withChild(style, 'rPr', serialize(withChild(emptyElement(p, 'rPr'), 'rtl', leaf(p, 'rtl', value), RPR_ORDER)), STYLE_ORDER);
+  if (kind === 'paragraph') {
+    out = withChild(out, 'pPr', serialize(withChild(emptyElement(p, 'pPr'), 'bidi', leaf(p, 'bidi', value), PPR_ORDER)), STYLE_ORDER);
+  }
+  return out;
+}
+
 /** מחילה עריכה על `styles.xml`. אינה זורקת: קלט שאינו נקרא הוא `ok: false`. */
 export function editStyles(stylesXml: string, edit: StyleEdit): StyleEditResult {
   const sheet = readSheet(stylesXml);
@@ -870,7 +894,10 @@ export function editStyles(stylesXml: string, edit: StyleEdit): StyleEditResult 
       const name = edit.name.trim();
       if (name === '') return fail('לסגנון חייב להיות שם');
       if (isStyleNameTaken(stylesXml, name)) return fail(`כבר יש סגנון בשם „${name}”`);
-      if (edit.basedOn && !findStyle(sheet, edit.basedOn)) return fail('סגנון הבסיס אינו במסמך');
+      const basedOn = edit.basedOn === undefined
+        ? listStyles(stylesXml).find((style) => style.type === edit.type && style.isDefault)?.id ?? null
+        : edit.basedOn;
+      if (basedOn && !findStyle(sheet, basedOn)) return fail('סגנון הבסיס אינו במסמך');
 
       const id = newStyleId(stylesXml, name);
       let style: Element = {
@@ -879,9 +906,10 @@ export function editStyles(stylesXml: string, edit: StyleEdit): StyleEditResult 
         attrs: ` ${p}:type="${edit.type}" ${p}:customStyle="1" ${p}:styleId="${escapeXml(id)}"`,
         inner: leaf(p, 'name', name) + leaf(p, 'qFormat'),
       };
-      style = setReference(style, 'basedOn', edit.basedOn);
+      style = setReference(style, 'basedOn', basedOn);
       if (edit.type === 'paragraph') style = setReference(style, 'next', edit.next ?? id);
-      style = patchStyleElement(style, edit.format, edit.type, styleIsRtl(sheet, edit.basedOn), inheritedRuns(stylesXml, edit.basedOn));
+      if (edit.rtl !== undefined) style = withDirection(style, edit.type, edit.rtl);
+      style = patchStyleElement(style, edit.format, edit.type, edit.rtl ?? styleIsRtl(sheet, basedOn), inheritedRuns(stylesXml, basedOn));
       const xml = replaceRange(sheet, sheet.innerEnd, sheet.innerEnd, serialize(style));
       return { ok: true, xml, id, removed: [] };
     }

@@ -582,9 +582,8 @@ async function sectionOtzariaTab() {
     await app.tab('✦ אוצריא');
 
     await step('מיקום הפקדים', async () => {
-      // „חידוש”/„קושיא”/„תירוץ” היו כאן, מנוטרלים עם הסבר. הם ירדו מהלשונית
-      // (הבקשה למנוע פתוחה — superdoc/docx-editor#3975), והמאקרו עברו
-      // ל„מפתחים” ונבדקים שם.
+      // „סגנון תורני” נבדק ב-torah-styles-qa.mjs, והמאקרו עברו ל„מפתחים”
+      // ונבדקים שם.
       const names = ['ציטוט מהקורא', 'חיפוש באוצריא', 'פתח ספרייה', 'ייצוא לאוצריא', 'השלמה מהספר'];
       const results = {};
       for (const n of names) results[n] = await onScreen(app, n);
