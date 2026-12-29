@@ -1064,6 +1064,7 @@ const titleBarRef = ref<InstanceType<typeof TitleBar> | null>(null);
 const isAboutOpen = ref(false);
 const isGoToPageOpen = ref(false);
 const goToPageTotal = ref(1);
+let goToPageDocument: SuperDoc | null = null;
 const isBugReportOpen = ref(false);
 const isShortcutsHelpOpen = ref(false);
 /**
@@ -5154,29 +5155,32 @@ function openFindDialog(mode: 'find' | 'replace', initialQuery = ''): void {
 }
 
 function openGoToPage(): void {
-  if (isActiveEditorBlocked()) return;
-  const total = goToPageCount(activeSuperdoc.value);
+  if (isActiveEditorBlocked() || isModalDialogOpen()) return;
+  const opened = activeSuperdoc.value;
+  const total = goToPageCount(opened);
   if (total === null) {
     setStatus('המסמך עדיין נטען', true);
     return;
   }
+  goToPageDocument = opened;
   goToPageTotal.value = total;
   isGoToPageOpen.value = true;
 }
 
 function closeGoToPage(): void {
+  goToPageDocument = null;
   isGoToPageOpen.value = false;
   returnOrphanedFocus();
 }
 
 async function onGoToPage(page: number): Promise<void> {
-  const opened = activeSuperdoc.value;
+  const opened = goToPageDocument;
   closeGoToPage();
   // הגלילה אחרי החזרת המיקוד: מיקוד המסמך עשוי לגלול אל הסמן.
   await nextTick();
-  await nextTick();
-  if (!opened || activeSuperdoc.value !== opened) return;
-  if (!goToPage(opened, page)) setStatus(`המעבר לעמוד ${page} נכשל`, true);
+  if (!opened || activeSuperdoc.value !== opened || isActiveEditorBlocked()) return;
+  const total = goToPageCount(opened);
+  if (total === null || !goToPage(opened, Math.min(page, total))) setStatus(`המעבר לעמוד ${page} נכשל`, true);
 }
 
 async function onRunCommandFromTellMe(id: string, payload?: unknown): Promise<void> {
@@ -5838,7 +5842,7 @@ function isActiveEditorBlocked(): boolean {
  * להם — בדיוק ההצהרה שה-`aria-modal` שלהם מכחישה.
  */
 function isModalDialogOpen(): boolean {
-  if (isAboutOpen.value || linkDialog.isOpen.value || isShortcutsHelpOpen.value) return true;
+  if (isAboutOpen.value || isGoToPageOpen.value || linkDialog.isOpen.value || isShortcutsHelpOpen.value) return true;
   return document.querySelector('[aria-modal="true"]') !== null;
 }
 

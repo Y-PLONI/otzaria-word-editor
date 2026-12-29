@@ -132,6 +132,7 @@ function onSubmit(): void {
   border-radius: var(--radius-sm);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   width: 280px;
+  max-width: calc(100% - 48px);
   font-family: var(--font-main);
   user-select: none;
 }

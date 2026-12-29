@@ -23,15 +23,16 @@ export function goToPageCount(host: unknown): number | null {
  */
 export function parsePageNumber(text: string, totalPages: number): number | null {
   const trimmed = text.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
+  if (totalPages < 1 || !/^\d+$/.test(trimmed)) return null;
   const page = Number(trimmed);
   return page < 1 ? null : Math.min(page, totalPages);
 }
 
 /** `page` מבוסס 1. מחזירה `false` כשהמנוע לא קיבל את הבקשה. */
 export function goToPage(host: unknown, page: number): boolean {
-  const metrics = (host as GoToPageHost | null | undefined)?.activeEditor?.pageMetrics;
+  if (!Number.isSafeInteger(page) || page < 1) return false;
   try {
+    const metrics = (host as GoToPageHost | null | undefined)?.activeEditor?.pageMetrics;
     return metrics?.scrollToPage?.(page - 1) === true;
   } catch {
     return false;
