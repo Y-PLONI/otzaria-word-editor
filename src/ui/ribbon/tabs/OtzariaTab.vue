@@ -8,6 +8,7 @@
     >
       <RibbonButton
         class="ribbon-dictation"
+        :class="`ribbon-dictation--${dictationState}`"
         icon="mic"
         :label="dictationLabel"
         variant="large"
@@ -221,5 +222,33 @@ const bookCompletionTooltip = computed(() => {
   align-items: stretch;
   gap: 0;
   height: 100%;
+}
+
+/* הקלטה פעילה. הגוון של „פקד דלוק” עדין מדי למצב שבו המיקרופון פתוח — המשתמש
+   לא הבחין שההקלטה עובדת (issue #122) — ולכן כאן הכפתור כולו מתמלא. בזמן
+   ההתחלה הוא רק מהבהב: השירות עוד אינו שומע. */
+.word-btn.ribbon-dictation--listening,
+.word-btn.ribbon-dictation--listening:hover:not(:disabled) {
+  background: var(--color-error);
+  border-color: var(--color-error);
+  color: var(--color-on-error);
+}
+
+.ribbon-dictation--starting :deep(.svg-icon),
+.ribbon-dictation--listening :deep(.svg-icon) {
+  animation: dictation-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes dictation-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ribbon-dictation--starting :deep(.svg-icon),
+  .ribbon-dictation--listening :deep(.svg-icon) {
+    animation: none;
+  }
 }
 </style>
