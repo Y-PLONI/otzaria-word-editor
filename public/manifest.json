@@ -22,6 +22,7 @@
     "navigation.write",
     "clipboard.read",
     "library.refresh",
+    "settings.read",
     "library.books.read",
     "library.content.read",
     "app.open_url",
