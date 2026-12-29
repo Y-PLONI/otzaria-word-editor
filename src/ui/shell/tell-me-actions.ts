@@ -596,6 +596,16 @@ export const TELL_ME_ACTIONS: readonly TellMeAction[] = [
     shellAction: 'replace',
   },
   {
+    id: 'edit-go-to-page',
+    title: 'מעבר לעמוד',
+    category: 'בית > עריכה',
+    description: 'מעבר לעמוד לפי מספרו',
+    keywords: ['מעבר אל', 'עבור אל', 'קפיצה לעמוד', 'עמוד', 'go to', 'goto', 'page'],
+    shortcut: shortcutLabel('go-to-page'),
+    icon: 'pageNumber',
+    shellAction: 'go-to-page',
+  },
+  {
     id: 'edit-select-all',
     title: 'בחר הכל',
     category: 'בית > עריכה',

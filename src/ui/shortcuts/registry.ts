@@ -80,6 +80,7 @@ export type ShellAction =
   | 'track-changes'
   | 'focus-mode'
   | 'navigation-pane'
+  | 'go-to-page'
   | 'find-next'
   | 'find-prev'
   | 'insert-citation'
@@ -870,6 +871,17 @@ export const SHORTCUTS = [
     ctrl: true,
     shift: true,
     action: 'track-changes',
+  },
+  {
+    id: 'go-to-page',
+    label: 'Ctrl+G',
+    description: 'מעבר לעמוד',
+    group: 'edit',
+    code: 'KeyG',
+    ctrl: true,
+    action: 'go-to-page',
+    // גם מתוך שורת החיפוש: בלי זה הצירוף פותח שם את החיפוש של הדפדפן.
+    inTextEntry: true,
   },
   {
     id: 'find-next',

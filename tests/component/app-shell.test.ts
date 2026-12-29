@@ -1214,7 +1214,7 @@ describe('שמירה', () => {
     expect(stub.saveNowCalls).toHaveLength(1);
   });
 
-  it('Ctrl+P מדפיס גם בפריסה עברית, ו-Ctrl+G אינו נבלע', async () => {
+  it('Ctrl+P מדפיס גם בפריסה עברית, וצירוף שאינו שלנו אינו נבלע', async () => {
     await mountShell();
 
     // `cancelable` נדרש כדי ש-`defaultPrevented` יהיה מדיד. keydown אמיתי
@@ -1222,7 +1222,7 @@ describe('שמירה', () => {
     // הוא no-op שקט.
     const options = { ctrlKey: true, cancelable: true };
     const print = new KeyboardEvent('keydown', { key: 'פ', code: 'KeyP', ...options });
-    const unknown = new KeyboardEvent('keydown', { key: 'ג', code: 'KeyG', ...options });
+    const unknown = new KeyboardEvent('keydown', { key: 'F2', code: 'F2', ...options });
     window.dispatchEvent(print);
     window.dispatchEvent(unknown);
     await settle();

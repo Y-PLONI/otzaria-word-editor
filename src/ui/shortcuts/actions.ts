@@ -15,6 +15,8 @@ export interface ShellActionDeps {
   save: (saveAs: boolean) => void;
   print: () => void;
   openFind: (mode: 'find' | 'replace') => void;
+  /** „מעבר אל” עמוד (Ctrl+G). */
+  openGoToPage: () => void;
   /** סוגר את החלון הפתוח. `false` פירושו „לא היה מה לסגור”. */
   closeTopmost: () => boolean;
   newDocument: () => void;
@@ -130,6 +132,9 @@ export function createShellActionRunner(
       case 'find':
       case 'replace':
         deps.openFind(action);
+        return true;
+      case 'go-to-page':
+        deps.openGoToPage();
         return true;
       case 'escape':
         return deps.closeTopmost();
