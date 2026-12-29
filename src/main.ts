@@ -11,6 +11,7 @@ import App from './App.vue';
 import { installBundledFonts } from './styles/fonts';
 import { onThemeChanged, resolveBoot } from './host/otzaria-client';
 import { setHostAppVersion } from './host/host-capabilities';
+import { outdatedBrowserMessage } from './host/browser-support';
 import { installRecentErrors } from './host/recent-errors';
 import { splashFail, splashStage, SPLASH_STAGES } from './host/splash';
 import { applyTheme } from './host/theme';
@@ -38,6 +39,16 @@ function domReady(): Promise<void> {
 async function main(): Promise<void> {
   // ראשון, כדי שגם כשל באתחול יגיע ל„דיווח על באג” — host/recent-errors.ts.
   installRecentErrors();
+
+  // בדפדפן ישן שום מסמך אינו נפתח, ולכן הממשק אינו עולה: מסך הטעינה נשאר עם
+  // מה שצריך לעשות, במקום עורך ריק ושגיאת JavaScript.
+  const outdated = outdatedBrowserMessage();
+  if (outdated) {
+    await domReady();
+    console.error('[otzaria-word] דפדפן ישן מדי:', navigator.userAgent);
+    splashFail('נדרש עדכון של רכיב הדפדפן', outdated);
+    return;
+  }
 
   // התקנת גופנים ארוזים ראשונה
   const fontsTiming = beginPerformanceSpan('bundled-fonts');
