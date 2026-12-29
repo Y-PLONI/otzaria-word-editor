@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readSearchDefaults, toSearchTabSettings } from '../../src/host/search-defaults';
+import { setHostAppVersion } from '../../src/host/host-capabilities';
 import { searchWithUserDefaults } from '../../src/host/otzaria-reader';
 
 type Reply = { success: boolean; data: unknown; error: { code: string; message: string } | null };
@@ -13,6 +14,7 @@ function host(replies: Record<string, Reply[]>): ReturnType<typeof vi.fn> {
 }
 
 afterEach(() => {
+  setHostAppVersion(null);
   delete (window as Partial<Window>).Otzaria;
 });
 
@@ -25,7 +27,7 @@ describe('toSearchTabSettings', () => {
     expect(
       toSearchTabSettings({
         'key-search-default-mode': 'advanced',
-        'key-search-default-options': JSON.stringify({ 'כתיב מלא/חסר': true, 'קידומות': false }),
+        'key-search-default-options': JSON.stringify({ 'כתיב מלא/חסר': true, 'קידומות': false, 'אפשרות ישנה': true }),
         'key-search-default-options-exact': JSON.stringify({ 'חלק ממילה': true }),
         'key-search-default-distance': 9,
         'key-search-default-distance-advanced': 3,
@@ -85,11 +87,27 @@ describe('searchWithUserDefaults', () => {
 
   it('הגדרה שאוצריא דחתה אינה חוסמת את החיפוש', async () => {
     const call = host({
-      'settings.getMany': [ok({})],
+      'settings.getMany': [ok({ 'key-search-default-mode': null })],
       'reader.openSearchTab': [fail('error.invalid_params'), ok(true)],
     });
     await expect(searchWithUserDefaults('שבת')).resolves.toMatchObject({ ok: true });
     expect(call).toHaveBeenLastCalledWith('reader.openSearchTab', { query: 'שבת' });
+  });
+
+  it('אוצריא ישנה מקבלת את מצב החיפוש בלי השדה anyOrder', async () => {
+    setHostAppVersion('0.9.98');
+    const call = host({
+      'settings.getMany': [ok({ 'key-search-default-mode': 'exact' })],
+      'reader.openSearchTab': [ok(true)],
+    });
+    await expect(searchWithUserDefaults('שבת')).resolves.toMatchObject({ ok: true });
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenLastCalledWith('reader.openSearchTab', { query: 'שבת', settings: { mode: 'exact' } });
+  });
+
+  it('מפתחות שאינם קריאים משאירים את ברירת המחדל של המאחז', async () => {
+    host({ 'settings.getMany': [ok({})] });
+    await expect(readSearchDefaults()).resolves.toBeUndefined();
   });
 
   it('תשובה שאינה מפה אינה הופכת להגדרות', async () => {
